@@ -24,6 +24,26 @@ function isFresh(existingEvents, fingerprint) {
   return !existingEvents.some((event) => event.fingerprint === fingerprint);
 }
 
+function isWithinFreshnessWindow(candidate, freshnessDays) {
+  if (!freshnessDays || freshnessDays <= 0) {
+    return true;
+  }
+
+  const publishedAt = candidate.publishedAt;
+  if (!publishedAt) {
+    return true; // keep candidates without a date — let AI decide
+  }
+
+  const publishedDate = new Date(publishedAt);
+  if (Number.isNaN(publishedDate.getTime())) {
+    return true; // unparseable date — keep it
+  }
+
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - freshnessDays);
+  return publishedDate >= cutoff;
+}
+
 export class MonitorService {
   constructor({ config, store, collectors, aiService, notificationService }) {
     this.config = config;
@@ -46,7 +66,11 @@ export class MonitorService {
     let notifications = [];
 
     try {
-      candidates = dedupeCandidates(await this.collectors.collect(task));
+      const rawCandidates = await this.collectors.collect(task);
+      // Stage 1: Basic filtering — dedup + freshness (wide net, before AI)
+      candidates = dedupeCandidates(rawCandidates).filter((c) =>
+        isWithinFreshnessWindow(c, this.config.freshnessDays),
+      );
       const existingEvents = await this.store.getEventsForTask(task.id);
 
       for (const candidate of candidates) {

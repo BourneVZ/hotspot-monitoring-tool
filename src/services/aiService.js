@@ -124,6 +124,9 @@ export class AiService {
       `候选链接：${candidate.url || '无'}。`,
       `候选作者：${candidate.author || '未知'}。`,
       `候选正文片段：${candidate.contentSnippet || '无'}。`,
+      candidate.source === 'twitterapi.io'
+        ? `社交互动数据：点赞 ${candidate.likeCount || 0}、转发 ${candidate.retweetCount || 0}、浏览 ${candidate.viewCount || 0}、粉丝 ${candidate.followerCount || 0}、认证账号 ${candidate.isVerified ? '是' : '否'}。互动量低的推文可信度更低。`
+        : '',
       '如果证据不足，请降低 confidence，并在 reason 中明确写出不确定原因。',
     ].join('\n');
 

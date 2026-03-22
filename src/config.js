@@ -34,12 +34,14 @@ export function loadConfig() {
     uniApiBaseUrl: normalizeUniApiBaseUrl(process.env.UNIAPI_BASE_URL || 'https://api.uniapi.io'),
     uniApiModel: process.env.UNIAPI_MODEL || 'deepseek-v3.2',
     twitterApiKey: process.env.TWITTERAPI_IO_API_KEY || '',
+    braveApiKey: process.env.BRAVE_API_KEY || '',
     webhookTimeoutMs: Number(process.env.WEBHOOK_TIMEOUT_MS || 8000),
     requestTimeoutMs: Number(process.env.REQUEST_TIMEOUT_MS || 12000),
     maxCandidatesPerSource: Number(process.env.MAX_CANDIDATES_PER_SOURCE || 5),
     minAiConfidence: Number(process.env.MIN_AI_CONFIDENCE || 0.65),
     defaultIntervalMinutes: Number(process.env.DEFAULT_INTERVAL_MINUTES || 20),
     scheduleTick: process.env.SCHEDULE_TICK || '* * * * *',
+    freshnessDays: Number(process.env.FRESHNESS_DAYS || 7),
     userAgent:
       process.env.MONITOR_USER_AGENT ||
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0 Safari/537.36 HotspotMonitoringTool/1.0',

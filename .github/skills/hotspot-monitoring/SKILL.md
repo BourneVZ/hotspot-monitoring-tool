@@ -44,7 +44,7 @@ Use the local server endpoints:
   "description": "Only count official announcements, trusted reporters, or strong corroboration from multiple sources.",
   "intervalMinutes": 20,
   "webhookUrl": "",
-  "sources": ["google-news-rss", "duckduckgo-search", "twitterapi.io"]
+  "sources": ["google-news-rss", "duckduckgo-search", "twitterapi.io", "brave-search", "hackernews", "reddit", "bilibili", "baidu", "bing", "weixin", "sogou"]
 }
 ```
 

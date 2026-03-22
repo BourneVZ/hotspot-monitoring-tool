@@ -11,12 +11,20 @@ const sourceLabels = {
   'duckduckgo-search': '网页搜索',
   'twitterapi.io': 'X / Twitter',
   'official-ai-news': '官方 Newsroom',
+  'brave-search': 'Brave Search',
+  'hackernews': 'Hacker News',
+  'reddit': 'Reddit',
+  'bilibili': 'B站',
+  'baidu': '百度',
+  'bing': 'Bing',
+  'weixin': '微信公众号',
+  'sogou': '搜狗',
   'openai-newsroom': 'OpenAI Newsroom',
   'anthropic-newsroom': 'Anthropic Newsroom',
   'google-deepmind-news': 'Google DeepMind News',
 };
 
-const defaultSources = ['google-news-rss', 'duckduckgo-search', 'twitterapi.io', 'official-ai-news'];
+const defaultSources = ['google-news-rss', 'duckduckgo-search', 'twitterapi.io', 'official-ai-news', 'hackernews', 'brave-search', 'bilibili', 'bing', 'weixin'];
 
 const defaultForm = {
   name: '',

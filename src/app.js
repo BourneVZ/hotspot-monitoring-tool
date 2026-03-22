@@ -10,7 +10,7 @@ const taskSchema = z.object({
   intervalMinutes: z.number().int().min(5).max(1440),
   webhookUrl: z.union([z.string().url(), z.literal('')]).optional().default(''),
   enabled: z.boolean().optional().default(true),
-  sources: z.array(z.enum(['google-news-rss', 'duckduckgo-search', 'twitterapi.io', 'official-ai-news'])).min(2),
+  sources: z.array(z.enum(['google-news-rss', 'duckduckgo-search', 'twitterapi.io', 'official-ai-news', 'brave-search', 'hackernews', 'reddit', 'bilibili', 'baidu', 'bing', 'weixin', 'sogou'])).min(2),
 });
 
 export function createApp({ store, monitorService, sseHub }) {
