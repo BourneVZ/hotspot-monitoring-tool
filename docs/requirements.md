@@ -1,135 +1,180 @@
-# Hotspot Monitoring Tool Requirements
+# HotPulse 产品需求文档
 
-## Background
+## 一、项目背景
 
-The product is built for a video creator who needs to discover breaking topics as early as possible, especially in fast-moving domains such as AI model releases and macroeconomic events. The workflow cannot depend on manual searching. The system must automatically discover, verify, and notify.
+产品服务对象是一位需要尽早发现热点的内容创作者，尤其关注 AI 模型发布、宏观经济变化、政策波动与市场情绪切换。日常工作中不能依赖手动搜索，因为热点出现、扩散和失真的速度都很快。
 
-## Product Goal
+系统必须承担三件事：
 
-Build a monitoring system that continuously watches topic-specific signals, filters out fake or weakly related content with AI, and delivers meaningful hotspot updates in time for content planning and production.
+- 主动发现候选信号
+- 过滤伪相关与低价值噪音
+- 以可执行的方式提醒用户采取下一步动作
 
-## Core User
+## 二、产品目标
 
-- Video creator
-- Content researcher
-- Trend watcher who needs early, actionable signals instead of raw search results
+构建一套持续监控主题信号、用 AI 审核真假与相关性、并可快速通知用户的热点工作台，帮助用户完成以下闭环：
 
-## Primary Use Cases
+- 更快判断是否值得关注
+- 更快判断是否影响内容选题或市场仓位
+- 更快把有价值的信息转化为输出素材
 
-### 1. Keyword Monitoring
+## 三、核心用户
 
-The user manually enters a keyword or phrase to monitor.
+- AI 编程博主
+- 金融与宏观内容创作者
+- 需要持续跟踪热点的研究型用户
+- 需要早于大众搜索结果看到变化的人
 
-Examples:
+## 四、核心使用场景
 
-- OpenAI model update
-- GPT release
-- Claude update
+### 1. 关键词监控
+
+用户直接输入一个明确的监控对象，例如：
+
+- OpenAI 模型更新
+- GPT 发布
+- Claude 更新
 - 美联储降息
 
-Expected behavior:
+期望行为：
 
-- The system continuously watches for new related content.
-- AI decides whether the content is truly relevant.
-- Fake relevance, engagement bait, and weak matches should be filtered.
-- Once a valid signal appears, the system should notify the user quickly.
+- 系统持续关注该关键词相关的新内容
+- AI 判断内容是否真正相关
+- 自动过滤标题党、蹭词内容和弱关联结果
+- 一旦出现高价值新信号，尽快通知用户
 
-### 2. Topic Discovery
+### 2. 范围热点发现
 
-The user enters a topic range or monitoring scope rather than a single strict keyword.
+用户输入的是一个主题范围，而不是单一关键词，例如：
 
-Examples:
-
-- AI large model updates
+- AI 大模型更新
 - 美联储降息
 - 全球芯片政策变化
 
-Expected behavior:
+期望行为：
 
-- The system periodically gathers possible hotspots within the requested scope.
-- The user can review recent discovered items on the web dashboard.
-- AI helps group and summarize whether the discovery is worth attention.
+- 系统定期扫描该主题范围内的潜在热点
+- 用户可以在工作台查看最新发现
+- AI 对候选内容进行价值判断与原因说明
 
-## Functional Requirements
+## 五、功能需求
 
-### Monitoring
+### 1. 监控任务管理
 
-- Support user-created monitoring tasks.
-- Support at least two task types:
-  - `keyword`
-  - `discovery`
-- Each task must support configurable polling interval.
-- Each task must support enabling or pausing monitoring.
+- 支持用户创建监控任务
+- 至少支持两类任务：`keyword` 与 `discovery`
+- 每个任务支持自定义轮询间隔
+- 每个任务支持启用、暂停、删除与手动立即扫描
 
-### Source Collection
+### 2. 多源采集
 
-- The system must aggregate from multiple information sources.
-- It must avoid relying on a single source.
-- First-class sources currently include:
-  - official AI newsroom pages
+- 系统必须从多个信息源聚合候选内容
+- 不能依赖单一来源做判断
+- 当前优先信息源包括：
+  - 官方 AI Newsroom 页面
   - Google News RSS
-  - web search crawling
-  - X/Twitter through `twitterapi.io`
+  - 网页搜索抓取
+  - X/Twitter（通过 `twitterapi.io`）
 
-### AI Filtering
+### 3. AI 审核
 
-- The system must use AI to judge whether a candidate is truly relevant.
-- The system must reject:
-  - clickbait
-  - fake relevance
-  - commentary without substance
-  - keyword stuffing
-  - weakly related results
-- The system should provide a confidence score and a reason.
+- 系统必须使用 AI 判断候选内容是否真正相关
+- 系统必须尽量过滤以下噪音：
+  - 标题党
+  - 假相关
+  - 纯评论型内容
+  - 关键词堆砌
+  - 弱相关结果
+- 系统应给出：
+  - 是否相关
+  - 置信度
+  - 真实性判断
+  - 原因说明
+  - 标签
 
-### Notification
+### 4. 通知能力
 
-- The system must support browser realtime push.
-- The system must support webhook notification.
-- Notifications should happen when a valid hotspot is confirmed.
+- 支持浏览器实时推送
+- 支持 Webhook 推送
+- 在高价值热点被确认后尽快发送通知
 
-### Dashboard
+### 5. 仪表盘展示
 
-- The product must provide a responsive web page.
-- The UI should feel distinctive rather than generic.
-- The dashboard must show:
-  - monitoring tasks
-  - hotspot results
-  - AI-reviewed candidates
-  - notification history
+- 提供桌面端和移动端可用的响应式页面
+- 必须展示：
+  - 监控任务
+  - 热点命中结果
+  - AI 审查候选
+  - 通知记录
 
-### Agent Skill Packaging
+## 六、前端体验需求
 
-- After the web workflow is available, the project must also be packaged as an Agent Skill.
-- The skill should allow other AI agents to create, run, and summarize hotspot monitoring tasks.
+本轮重点要求是把页面从“展示型科技风”升级为“实战型热点工作台”。
 
-## Non-Functional Requirements
+### 页面风格方向
 
-- Responsive on desktop and mobile.
-- Prefer low-friction setup for MVP.
-- Favor explainable AI filtering over opaque scoring.
-- Keep the system extensible for future data sources and notification channels.
+- 风格要简洁、高效、直观，并保留适度科技感
+- 可以参考深色专业面板风格，不要使用空洞夸张的大动画
+- 页面要传递“快速发现热点、快速做决策”的紧张感和效率感
+- 视觉气质适配 AI 编程与金融内容创作场景
 
-## Constraints
+### 必须避免
 
-- The web app must be completed before Agent Skill packaging work is considered complete.
-- AI service integration must use `uniapi.ai`.
-- X/Twitter integration must use `twitterapi.io`.
-- The system should be careful with crawl frequency and avoid aggressive scraping behavior.
+- 过大的标题占据首屏
+- 没有信息价值的雷达或炫技动画
+- 因动效导致加载变慢或操作受阻
+- 过于花哨、弱化主要信息的装饰元素
 
-## MVP Success Criteria
+### 必须体现
 
-- A user can create a monitoring task from the web UI.
-- The task can run on a schedule or manually.
-- The system can fetch from multiple sources.
-- The system can use AI to filter candidate items.
-- The dashboard can show accepted and rejected items with reasons.
-- The system can send realtime browser notifications and webhook callbacks.
+- 首屏直接展示关键状态与行动按钮
+- 热点流、任务、AI 审查和通知要一眼区分
+- 卡片和按钮需要有品质感，但不过度喧宾夺主
+- 页面应体现出“热点监控桌面”的工具属性，而不是营销页属性
 
-## Future Expansion Directions
+### 组件与实现约束
 
-- More official vendor sources and newsroom pages
-- Better clustering and deduplication across sources
-- Trend scoring over time
-- More notification channels such as email, Feishu, Telegram, or WeCom
-- Durable database-backed storage instead of file-backed MVP storage
+- 前端优化必须使用 Aceternity UI 风格组件体系
+- 必须通过 Context7 获取最新接入用法后再落地
+- 在保证使用效率的前提下增强科技感与层次感
+
+## 七、技能封装需求
+
+在 Web 工作流可用之后，还需要将项目封装为 Agent Skill，支持其他智能体：
+
+- 创建热点监控任务
+- 更新任务配置
+- 立即执行任务
+- 汇总热点结果
+
+## 八、非功能需求
+
+- 桌面端与移动端都可正常使用
+- MVP 阶段优先低门槛部署与快速验证
+- AI 判断必须尽量可解释，而不是黑盒打分
+- 结构上要方便未来扩展更多数据源与更多通知通道
+
+## 九、项目约束
+
+- Web 应用必须优先完成，Skill 封装建立在 Web 工作流可用的基础上
+- AI 服务必须使用 `uniapi.ai`
+- X/Twitter 集成必须使用 `twitterapi.io`
+- 抓取频率要克制，避免激进请求行为
+
+## 十、MVP 成功标准
+
+- 用户可以从 Web 页面创建监控任务
+- 任务可以自动调度或手动执行
+- 系统可以从多个来源抓取候选结果
+- 系统可以用 AI 过滤候选内容
+- 仪表盘可以同时展示通过与拒绝的判断结果
+- 浏览器实时推送与 Webhook 通知可以正常工作
+- 前端页面足够稳定、克制，适合连续使用
+
+## 十一、后续扩展方向
+
+- 增加更多官方来源与厂商新闻页
+- 增强去重、聚类与时间线组织能力
+- 引入趋势评分与热度变化曲线
+- 增加邮箱、飞书、Telegram、企微等通知通道
+- 用 SQLite 或 PostgreSQL 替代文件存储

@@ -75,6 +75,7 @@ export class MonitorService {
           sourceAuthor: candidate.author,
           confidence: evaluation.confidence,
           authenticity: evaluation.authenticity,
+          actionLevel: evaluation.actionLevel || null,
           reason: evaluation.reason,
           tags: evaluation.tags,
           publishedAt: candidate.publishedAt,

@@ -16,9 +16,12 @@ export class NotificationService {
         target: 'sse://dashboard',
         createdAt,
         payload: {
+          eventId: event.id,
+          taskName: task.name,
           title: event.title,
           source: event.source,
           confidence: event.confidence,
+          actionLevel: event.actionLevel || null,
         },
       },
     ];
@@ -53,6 +56,7 @@ export class NotificationService {
           createdAt,
           payload: {
             statusCode: response.status,
+            eventId: event.id,
             eventTitle: event.title,
           },
         });
@@ -66,6 +70,7 @@ export class NotificationService {
           createdAt,
           payload: {
             reason: error instanceof Error ? error.message : String(error),
+            eventId: event.id,
             eventTitle: event.title,
           },
         });

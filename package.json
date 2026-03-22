@@ -4,8 +4,11 @@
   "type": "module",
   "main": "src/server.js",
   "scripts": {
-    "dev": "node --watch src/server.js",
-    "start": "node src/server.js",
+    "dev": "concurrently \"npm:dev:client\" \"npm:dev:server\"",
+    "dev:client": "vite build --watch",
+    "dev:server": "node --watch src/server.js",
+    "build": "vite build",
+    "start": "npm run build && node src/server.js",
     "test": "vitest run"
   },
   "keywords": [],
@@ -14,15 +17,26 @@
   "description": "Hotspot monitoring dashboard with multi-source discovery, AI verification, and live notifications.",
   "dependencies": {
     "cheerio": "^1.2.0",
+    "clsx": "^2.1.1",
     "dotenv": "^17.3.1",
     "express": "^5.2.1",
+    "lucide-react": "^0.577.0",
+    "motion": "^12.38.0",
     "node-cron": "^4.2.1",
     "openai": "^6.32.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
     "rss-parser": "^3.13.0",
+    "tailwind-merge": "^3.5.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.2.2",
+    "@vitejs/plugin-react": "^6.0.1",
+    "concurrently": "^9.2.1",
     "supertest": "^7.2.2",
+    "tailwindcss": "^4.2.2",
+    "vite": "^8.0.1",
     "vitest": "^4.1.0"
   }
 }

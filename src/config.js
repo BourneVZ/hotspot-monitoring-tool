@@ -1,12 +1,38 @@
 import path from 'node:path';
 
+export function normalizeUniApiBaseUrl(input) {
+  const fallback = 'https://api.uniapi.io/v1';
+
+  if (!input) {
+    return fallback;
+  }
+
+  try {
+    const url = new URL(input);
+    const pathname = url.pathname.replace(/\/+$/, '');
+
+    if (!pathname || pathname === '/') {
+      url.pathname = '/v1';
+      return url.toString().replace(/\/$/, '');
+    }
+
+    if (!pathname.endsWith('/v1')) {
+      url.pathname = `${pathname}/v1`;
+    }
+
+    return url.toString().replace(/\/$/, '');
+  } catch {
+    return input.replace(/\/+$/, '').endsWith('/v1') ? input.replace(/\/+$/, '') : `${input.replace(/\/+$/, '')}/v1`;
+  }
+}
+
 export function loadConfig() {
   return {
     port: Number(process.env.PORT || 3000),
     dataFile: process.env.DATA_FILE || path.join(process.cwd(), 'data', 'app.json'),
     uniApiKey: process.env.UNIAPI_API_KEY || '',
-    uniApiBaseUrl: process.env.UNIAPI_BASE_URL || 'https://api.uniapi.io/v1',
-    uniApiModel: process.env.UNIAPI_MODEL || 'gpt-4o-mini',
+    uniApiBaseUrl: normalizeUniApiBaseUrl(process.env.UNIAPI_BASE_URL || 'https://api.uniapi.io'),
+    uniApiModel: process.env.UNIAPI_MODEL || 'deepseek-v3.2',
     twitterApiKey: process.env.TWITTERAPI_IO_API_KEY || '',
     webhookTimeoutMs: Number(process.env.WEBHOOK_TIMEOUT_MS || 8000),
     requestTimeoutMs: Number(process.env.REQUEST_TIMEOUT_MS || 12000),

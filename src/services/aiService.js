@@ -1,5 +1,55 @@
 import OpenAI from 'openai';
 
+function clampConfidence(value) {
+  const numericValue = Number(value);
+
+  if (Number.isNaN(numericValue)) {
+    return 0;
+  }
+
+  return Math.min(1, Math.max(0, numericValue));
+}
+
+function normalizeAuthenticity(value) {
+  const allowedValues = ['confirmed', 'likely', 'unclear', 'fake_or_irrelevant'];
+  return allowedValues.includes(value) ? value : 'unclear';
+}
+
+function deriveActionLevel({ relevant, authenticity, confidence }) {
+  if (relevant && confidence >= 0.72 && authenticity !== 'fake_or_irrelevant') {
+    return 'priority_followup';
+  }
+
+  if (authenticity === 'unclear' || relevant || confidence >= 0.45) {
+    return 'watch';
+  }
+
+  return 'hold';
+}
+
+function normalizeActionLevel(value, evaluation) {
+  const allowedValues = ['priority_followup', 'watch', 'hold'];
+  return allowedValues.includes(value) ? value : deriveActionLevel(evaluation);
+}
+
+function buildFriendlyFallbackReason(error) {
+  const message = error instanceof Error ? error.message : String(error);
+
+  if (message.includes('404')) {
+    return 'AI 服务地址未命中，系统已切换为规则补充判断。请检查 UNIAPI_BASE_URL 是否指向可用的 /v1 接口。';
+  }
+
+  if (message.toLowerCase().includes('timeout') || message.toLowerCase().includes('abort')) {
+    return 'AI 服务响应超时，系统已切换为规则补充判断，当前结果仍可继续参考。';
+  }
+
+  if (message.toLowerCase().includes('unauthorized') || message.includes('401')) {
+    return 'AI 服务鉴权失败，系统已切换为规则补充判断。请检查 UNIAPI_API_KEY 是否有效。';
+  }
+
+  return 'AI 服务暂时不可用，系统已切换为规则补充判断，当前候选仍会继续进入工作流。';
+}
+
 function fallbackEvaluation(task, candidate) {
   const query = task.query.toLowerCase();
   const text = `${candidate.title} ${candidate.summary || ''}`.toLowerCase();
@@ -12,12 +62,13 @@ function fallbackEvaluation(task, candidate) {
     relevant,
     confidence,
     authenticity: relevant ? 'likely' : 'fake_or_irrelevant',
+    actionLevel: relevant ? 'watch' : 'hold',
     headline: candidate.title,
     summary: candidate.summary || candidate.title,
     reason: relevant
-      ? 'Fallback keyword scoring considered this content relevant.'
-      : 'Fallback keyword scoring rejected this content as weakly related.',
-    tags: relevant ? ['fallback-eval'] : ['fallback-eval', 'weak-match'],
+      ? '规则补充判断认为这条内容与当前监控主题相关。'
+      : '规则补充判断认为这条内容相关性较弱。',
+    tags: relevant ? ['规则补充判断'] : ['规则补充判断', '相关性偏弱'],
   };
 }
 
@@ -42,18 +93,38 @@ export class AiService {
     }
 
     const prompt = [
-      'You are verifying whether a piece of content is a real hotspot match for a video creator.',
-      'Detect fake relevance, keyword stuffing, misleading headlines, recycled rumors, and weak matches.',
-      'Return strict JSON with fields: relevant (boolean), confidence (0-1 number), authenticity (confirmed|likely|unclear|fake_or_irrelevant), headline (string), summary (string), reason (string), tags (string[]).',
-      `Monitoring intent: ${task.type} for query "${task.query}".`,
-      `Task notes: ${task.description || 'None'}.`,
-      `Candidate source: ${candidate.source}.`,
-      `Candidate title: ${candidate.title}.`,
-      `Candidate summary: ${candidate.summary || 'None'}.`,
-      `Candidate url: ${candidate.url}.`,
-      `Candidate author: ${candidate.author || 'Unknown'}.`,
-      `Candidate extracted content: ${candidate.contentSnippet || 'None'}.`,
-      'Bias toward caution. If uncertain, reduce confidence and explain why.',
+      '你是一名热点监控审核助手，负责判断候选内容是否值得视频创作者继续跟进。',
+      '请识别伪相关、标题党、关键词堆砌、旧闻翻炒和缺乏可信来源的内容。',
+      '只允许输出 JSON，不要输出 Markdown，不要输出额外说明。',
+      '严格使用下面的 JSON 模板，summary、reason、tags 必须全部使用简体中文：',
+      JSON.stringify(
+        {
+          relevant: true,
+          confidence: 0.86,
+          authenticity: 'confirmed',
+          actionLevel: 'priority_followup',
+          headline: '候选标题，可保留原标题或给出简短中文概括',
+          summary: '用两句话概括这条候选对当前监控主题的核心信息。',
+          reason: '说明为何判定为相关或不相关，并指出可信度依据。',
+          tags: ['官方发布', '高相关'],
+        },
+        null,
+        2,
+      ),
+      '字段要求：',
+      '- authenticity 只能是 confirmed、likely、unclear、fake_or_irrelevant 之一。',
+      '- actionLevel 只能是 priority_followup、watch、hold 之一。',
+      '- confidence 必须是 0 到 1 之间的小数。',
+      `监控任务类型：${task.type}。`,
+      `监控主题：${task.query}。`,
+      `任务说明：${task.description || '无额外说明'}。`,
+      `候选来源：${candidate.source}。`,
+      `候选标题：${candidate.title}。`,
+      `候选摘要：${candidate.summary || '无'}。`,
+      `候选链接：${candidate.url || '无'}。`,
+      `候选作者：${candidate.author || '未知'}。`,
+      `候选正文片段：${candidate.contentSnippet || '无'}。`,
+      '如果证据不足，请降低 confidence，并在 reason 中明确写出不确定原因。',
     ].join('\n');
 
     try {
@@ -75,22 +146,31 @@ export class AiService {
 
       const content = response.choices?.[0]?.message?.content || '{}';
       const parsed = JSON.parse(content);
+      const relevant = Boolean(parsed.relevant);
+      const confidence = clampConfidence(parsed.confidence);
+      const authenticity = normalizeAuthenticity(parsed.authenticity);
+      const actionLevel = normalizeActionLevel(parsed.actionLevel, {
+        relevant,
+        authenticity,
+        confidence,
+      });
 
       return {
-        relevant: Boolean(parsed.relevant),
-        confidence: Number(parsed.confidence || 0),
-        authenticity: parsed.authenticity || 'unclear',
+        relevant,
+        confidence,
+        authenticity,
+        actionLevel,
         headline: parsed.headline || candidate.title,
         summary: parsed.summary || candidate.summary || candidate.title,
-        reason: parsed.reason || 'No reason provided.',
-        tags: Array.isArray(parsed.tags) ? parsed.tags : [],
+        reason: parsed.reason || 'AI 未返回明确原因，已保留当前候选供后续判断。',
+        tags: Array.isArray(parsed.tags) ? parsed.tags.filter(Boolean) : [],
       };
     } catch (error) {
       const fallback = fallbackEvaluation(task, candidate);
       return {
         ...fallback,
-        reason: `AI evaluation failed, fallback applied: ${error instanceof Error ? error.message : String(error)}`,
-        tags: [...fallback.tags, 'ai-fallback'],
+        reason: buildFriendlyFallbackReason(error),
+        tags: [...fallback.tags, 'AI服务降级'],
       };
     }
   }

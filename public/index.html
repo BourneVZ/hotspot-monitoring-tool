@@ -3,158 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Hotspot Signal Deck</title>
+    <title>HotPulse | AI 热点雷达</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+SC:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Sora:wght@500;600;700;800&display=swap"
       rel="stylesheet"
-    />
-    <link rel="stylesheet" href="/styles.css" />
+    />
+    <script type="module" crossorigin src="/assets/index-hhEyxIUZ.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-CZVjTqKP.css">
   </head>
   <body>
-    <div class="noise"></div>
-    <main class="shell">
-      <section class="hero-panel">
-        <div class="hero-copy">
-          <p class="eyebrow">Signal Deck / Multi-source monitoring</p>
-          <h1>用多源采集和 AI 甄别，把热点变化变成即时信号。</h1>
-          <p class="hero-summary">
-            监控网页搜索、新闻 RSS、X(Twitter) 最新动态，过滤伪相关内容，并通过浏览器实时推送与 Webhook 第一时间通知。
-          </p>
-          <div class="hero-actions">
-            <button id="notificationButton" class="secondary-button">启用浏览器通知</button>
-            <div class="live-dot">
-              <span></span>
-              实时信号已接入 <strong id="streamStatus">连接中</strong>
-            </div>
-          </div>
-        </div>
-        <div class="radar-panel" aria-hidden="true">
-          <div class="radar-ring ring-a"></div>
-          <div class="radar-ring ring-b"></div>
-          <div class="radar-ring ring-c"></div>
-          <div class="radar-sweep"></div>
-          <div class="radar-center"></div>
-          <div class="radar-blip blip-a"></div>
-          <div class="radar-blip blip-b"></div>
-          <div class="radar-blip blip-c"></div>
-        </div>
-      </section>
-
-      <section class="stats-grid" id="statsGrid"></section>
-
-      <section class="board-grid">
-        <article class="glass-card form-card">
-          <div class="section-head">
-            <p class="section-kicker">Create watcher</p>
-            <h2>新建监控任务</h2>
-          </div>
-          <form id="taskForm" class="task-form">
-            <label>
-              <span>任务名称</span>
-              <input name="name" placeholder="例如：AI 大模型更新预警" required />
-            </label>
-            <div class="split-fields">
-              <label>
-                <span>类型</span>
-                <select name="type">
-                  <option value="keyword">关键词监控</option>
-                  <option value="discovery">范围热点发现</option>
-                </select>
-              </label>
-              <label>
-                <span>轮询间隔</span>
-                <select name="intervalMinutes">
-                  <option value="5">5 分钟</option>
-                  <option value="10">10 分钟</option>
-                  <option value="20" selected>20 分钟</option>
-                  <option value="30">30 分钟</option>
-                  <option value="60">60 分钟</option>
-                </select>
-              </label>
-            </div>
-            <label>
-              <span>关键词 / 范围</span>
-              <textarea name="query" rows="3" placeholder="例如：GPT-5, OpenAI 更新, AI 模型发布, 美联储降息" required></textarea>
-            </label>
-            <label>
-              <span>说明</span>
-              <textarea name="description" rows="3" placeholder="告诉 AI 你真正关心什么，比如仅关注正式发布、官方账号、权威媒体。"></textarea>
-            </label>
-            <label>
-              <span>Webhook</span>
-              <input name="webhookUrl" type="url" placeholder="https://example.com/hook" />
-            </label>
-            <fieldset>
-              <legend>数据源</legend>
-              <div class="source-grid">
-                <label class="chip-toggle">
-                  <input type="checkbox" name="sources" value="google-news-rss" checked />
-                  <span>Google News RSS</span>
-                </label>
-                <label class="chip-toggle">
-                  <input type="checkbox" name="sources" value="duckduckgo-search" checked />
-                  <span>网页搜索抓取</span>
-                </label>
-                <label class="chip-toggle">
-                  <input type="checkbox" name="sources" value="twitterapi.io" checked />
-                  <span>X / Twitter API</span>
-                </label>
-                <label class="chip-toggle">
-                  <input type="checkbox" name="sources" value="official-ai-news" checked />
-                  <span>官方 AI Newsroom</span>
-                </label>
-              </div>
-            </fieldset>
-            <button class="primary-button" type="submit">建立监控任务</button>
-            <p class="form-hint">至少启用两个信息源，降低单一来源偏差。</p>
-          </form>
-        </article>
-
-        <article class="glass-card panel-card">
-          <div class="section-head">
-            <p class="section-kicker">Task control</p>
-            <h2>监控任务</h2>
-          </div>
-          <div id="taskList" class="list-stack"></div>
-        </article>
-      </section>
-
-      <section class="board-grid lower-grid">
-        <article class="glass-card panel-card">
-          <div class="section-head">
-            <p class="section-kicker">Detected hotspots</p>
-            <h2>热点命中</h2>
-          </div>
-          <div id="eventList" class="list-stack"></div>
-        </article>
-
-        <article class="glass-card panel-card">
-          <div class="section-head">
-            <div>
-              <p class="section-kicker">AI review desk</p>
-              <h2>AI 审查台</h2>
-            </div>
-            <p class="panel-note">展示最近候选与 AI 拒绝原因</p>
-          </div>
-          <div id="candidateList" class="list-stack"></div>
-        </article>
-
-        <article class="glass-card panel-card">
-          <div class="section-head">
-            <p class="section-kicker">Delivery trail</p>
-            <h2>通知记录</h2>
-          </div>
-          <div id="notificationList" class="list-stack"></div>
-        </article>
-      </section>
-    </main>
-
-    <template id="emptyStateTemplate">
-      <div class="empty-state">当前还没有数据，先创建一个监控任务。</div>
-    </template>
-
-    <script type="module" src="/app.js"></script>
+    <div id="root"></div>
   </body>
 </html>
