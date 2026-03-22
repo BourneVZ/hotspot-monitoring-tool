@@ -11,6 +11,11 @@ A responsive web console for detecting fast-moving topics from multiple informat
 - Pushes live updates to the browser through SSE and optionally posts webhooks
 - Packages the workflow as a shared project skill for other AI agents
 
+## Documentation
+
+- Product requirements: [docs/requirements.md](/z:/WorkSpace/101Doodle/VibeCoding/hotspot-monitoring-tool/docs/requirements.md)
+- Technical solution: [docs/technical-solution.md](/z:/WorkSpace/101Doodle/VibeCoding/hotspot-monitoring-tool/docs/technical-solution.md)
+
 ## Tech stack
 
 - Node.js 22
