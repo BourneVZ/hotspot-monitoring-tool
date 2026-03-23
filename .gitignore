@@ -4,3 +4,4 @@ coverage/
 .vscode/
 data/
 data/*.local.json
+nul

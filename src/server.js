@@ -26,7 +26,7 @@ const monitorService = new MonitorService({
   notificationService,
 });
 const scheduler = new Scheduler({ config, store, monitorService });
-const app = createApp({ store, monitorService, sseHub });
+const app = createApp({ store, monitorService, sseHub, collectors, aiService });
 const server = createServer(app);
 
 server.listen(config.port, () => {

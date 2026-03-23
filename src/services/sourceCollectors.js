@@ -29,9 +29,14 @@ const OFFICIAL_NEWS_SOURCES = [
     hrefIncludes: ['/blog/'],
   },
 ];
-const TRUSTED_MEDIA_HANDLES = ['TechCrunch', 'verge', 'TheInformation', 'VentureBeat'];
-const OFFICIAL_AI_HANDLES = ['OpenAI', 'OpenAIDevs', 'sama', 'AnthropicAI', 'GoogleDeepMind', 'demishassabis'];
-const WHITELISTED_HANDLES = new Set([...TRUSTED_MEDIA_HANDLES, ...OFFICIAL_AI_HANDLES].map((h) => h.toLowerCase()));
+const TRUSTED_MEDIA_HANDLES = ['TechCrunch', 'verge', 'TheInformation', 'VentureBeat', 'WSJ', 'Reuters', 'Bloomberg', 'CNBC', 'hackaborade'];
+const DOMAIN_HANDLES = {
+  ai: ['OpenAI', 'OpenAIDevs', 'sama', 'AnthropicAI', 'GoogleDeepMind', 'demishassabis'],
+  finance: ['federalreserve', 'SEC_Enforcement', 'business', 'markets', 'FT'],
+  programming: ['github', 'rustlang', 'golang', 'typescript', 'nodejs', 'chromiumdev'],
+};
+const ALL_DOMAIN_HANDLES = Object.values(DOMAIN_HANDLES).flat();
+const WHITELISTED_HANDLES = new Set([...TRUSTED_MEDIA_HANDLES, ...ALL_DOMAIN_HANDLES].map((h) => h.toLowerCase()));
 
 async function fetchText(url, options, fetchImpl) {
   const response = await fetchImpl(url, options);
@@ -50,44 +55,71 @@ function tokenizeQuery(query) {
     .filter((part) => part.length > 2 && !['and', 'the', 'for', 'with', 'about'].includes(part));
 }
 
-function inferVendorTerms(query) {
+function inferDomainTerms(query) {
   const lowerQuery = query.toLowerCase();
   const terms = new Set();
 
+  // AI domain
   if (lowerQuery.includes('openai') || lowerQuery.includes('chatgpt') || lowerQuery.includes('gpt')) {
-    ['OpenAI', 'ChatGPT', 'GPT', 'o3', 'o4'].forEach((term) => terms.add(term));
+    ['OpenAI', 'ChatGPT', 'GPT'].forEach((term) => terms.add(term));
   }
-
   if (lowerQuery.includes('anthropic') || lowerQuery.includes('claude')) {
-    ['Anthropic', 'Claude', 'Opus', 'Sonnet'].forEach((term) => terms.add(term));
+    ['Anthropic', 'Claude'].forEach((term) => terms.add(term));
   }
-
-  if (lowerQuery.includes('google') || lowerQuery.includes('gemini') || lowerQuery.includes('deepmind')) {
+  if (lowerQuery.includes('gemini') || lowerQuery.includes('deepmind')) {
     ['Google', 'Gemini', 'DeepMind'].forEach((term) => terms.add(term));
   }
 
-  if (terms.size === 0) {
-    ['OpenAI', 'Anthropic', 'Google DeepMind', 'Gemini', 'Claude'].forEach((term) => terms.add(term));
+  // Finance domain
+  if (/stock|金融|股票|基金|crypto|bitcoin|etf|fed|利率|央行|debt|bond/.test(lowerQuery)) {
+    ['stock', 'finance', 'market', 'trading'].forEach((term) => terms.add(term));
   }
 
+  // Programming domain
+  if (/编程|programming|rust|golang|python|javascript|typescript|github|开源|open.?source/.test(lowerQuery)) {
+    ['programming', 'developer', 'open source'].forEach((term) => terms.add(term));
+  }
+
+  // No fallback — if query doesn't match known domains, return empty so only
+  // the user's actual query terms are used
   return [...terms];
 }
 
-function queryReleaseTerms() {
-  return ['release', 'launch', 'rollout', 'announcement', 'news', 'research', 'model', 'api', 'update'];
+function detectDomains(query) {
+  const lowerQuery = query.toLowerCase();
+  const domains = new Set();
+  if (/openai|anthropic|claude|gpt|chatgpt|gemini|deepmind|llm|大模型|ai\b/.test(lowerQuery)) domains.add('ai');
+  if (/stock|金融|股票|基金|crypto|bitcoin|etf|fed|利率|央行|debt|bond|finance|trading/.test(lowerQuery)) domains.add('finance');
+  if (/编程|programming|rust|golang|python|javascript|typescript|github|开源|open.?source|compiler|framework/.test(lowerQuery)) domains.add('programming');
+  return domains;
 }
 
 function buildTwitterQueries(query) {
-  const vendorTerms = inferVendorTerms(query);
+  const domainTerms = inferDomainTerms(query);
   const queryTerms = tokenizeQuery(query);
-  const topicTerms = [...new Set([...vendorTerms, ...queryTerms])].slice(0, 8);
-  const keywordClause = topicTerms.length ? `(${topicTerms.join(' OR ')})` : '(OpenAI OR Anthropic OR Gemini OR Claude)';
-  const releaseClause = `(${queryReleaseTerms().join(' OR ')})`;
-  const officialClause = `(${OFFICIAL_AI_HANDLES.map((handle) => `from:${handle}`).join(' OR ')}) ${keywordClause} ${releaseClause} -is:retweet -is:reply`;
-  const mediaClause = `(${TRUSTED_MEDIA_HANDLES.map((handle) => `from:${handle}`).join(' OR ')}) ${keywordClause} ${releaseClause} -is:retweet -is:reply`;
-  const broadClause = `${keywordClause} ${releaseClause} -is:retweet -is:reply lang:en`;
+  const topicTerms = [...new Set([...domainTerms, ...queryTerms])].slice(0, 8);
+  const keywordClause = topicTerms.length ? `(${topicTerms.join(' OR ')})` : `(${encodeURIComponent(query)})`;
+  const newsClause = '(release OR launch OR announcement OR news OR update OR breaking)';
 
-  return [officialClause, mediaClause, broadClause];
+  // Build domain-aware handle queries
+  const domains = detectDomains(query);
+  const domainHandles = domains.size > 0
+    ? [...domains].flatMap((d) => DOMAIN_HANDLES[d] || [])
+    : [];
+  const queries = [];
+
+  if (domainHandles.length > 0) {
+    const handleClause = `(${domainHandles.map((handle) => `from:${handle}`).join(' OR ')}) ${keywordClause} -is:retweet -is:reply`;
+    queries.push(handleClause);
+  }
+
+  const mediaClause = `(${TRUSTED_MEDIA_HANDLES.map((handle) => `from:${handle}`).join(' OR ')}) ${keywordClause} ${newsClause} -is:retweet -is:reply`;
+  queries.push(mediaClause);
+
+  const broadClause = `${keywordClause} ${newsClause} -is:retweet -is:reply`;
+  queries.push(broadClause);
+
+  return queries;
 }
 
 function resolveUrl(rawUrl, baseUrl) {
@@ -745,12 +777,321 @@ async function collectSogou(query, config, fetchImpl) {
   );
 }
 
+// --- 东方财富 (eastmoney) ---
+// so.eastmoney.com is a SPA (client-side rendered), so we scrape the server-rendered
+// finance news listing pages and filter by query keywords.
+async function collectEastmoney(query, config, fetchImpl) {
+  const pages = [
+    'https://finance.eastmoney.com/a/czqyw.html',   // 证券要闻
+    'https://finance.eastmoney.com/a/ccjxw.html',    // 财经新闻
+  ];
+
+  const allArticles = [];
+  for (const pageUrl of pages) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), config.requestTimeoutMs);
+      const html = await fetchText(
+        pageUrl,
+        {
+          headers: {
+            'User-Agent': config.userAgent,
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'zh-CN,zh;q=0.9',
+          },
+          signal: controller.signal,
+        },
+        fetchImpl,
+      );
+      clearTimeout(timeout);
+
+      const $ = cheerio.load(html);
+      $('div.repeatList li a, ul.newsList li a, .text a, .title a').each((_, element) => {
+        const node = $(element);
+        const title = node.text().trim().replace(/\s+/g, ' ');
+        const href = node.attr('href') || '';
+        if (title.length > 8 && href.includes('eastmoney.com')) {
+          allArticles.push({ title, url: href });
+        }
+      });
+    } catch {
+      // continue with next page
+    }
+  }
+
+  // Deduplicate by URL
+  const seen = new Set();
+  const unique = allArticles.filter((a) => {
+    if (seen.has(a.url)) return false;
+    seen.add(a.url);
+    return true;
+  });
+
+  // Filter by query keywords
+  const queryParts = tokenizeQuery(query);
+  const queryLower = query.toLowerCase();
+  const filtered = queryParts.length > 0
+    ? unique.filter((a) => {
+        const text = a.title.toLowerCase();
+        return queryParts.some((part) => text.includes(part)) || text.includes(queryLower);
+      })
+    : unique;
+
+  // If keyword filtering returns nothing, return top articles as general finance news
+  const finalResults = filtered.length > 0 ? filtered : unique.slice(0, 5);
+
+  return finalResults.slice(0, config.maxCandidatesPerSource).map((item) =>
+    normalizeCandidate({
+      source: 'eastmoney',
+      title: item.title,
+      summary: '',
+      url: item.url,
+      author: '',
+      contentSnippet: '',
+    }),
+  );
+}
+
+// --- 36氪 (36kr) ---
+// 36kr search API is locked to mobile app. Use RSS feed + keyword filtering instead.
+async function collect36kr(query, config, fetchImpl) {
+  const parser = new Parser({
+    timeout: config.requestTimeoutMs,
+    headers: {
+      'User-Agent': config.userAgent,
+      Accept: 'application/rss+xml, application/xml, text/xml',
+    },
+  });
+
+  const feed = await parser.parseURL('https://36kr.com/feed');
+  const items = feed.items || [];
+
+  // Filter by query keywords
+  const queryParts = tokenizeQuery(query);
+  const queryLower = query.toLowerCase();
+  const filtered = queryParts.length > 0
+    ? items.filter((item) => {
+        const text = `${item.title || ''} ${item.contentSnippet || ''}`.toLowerCase();
+        return queryParts.some((part) => text.includes(part)) || text.includes(queryLower);
+      })
+    : items;
+
+  // If keyword filtering returns nothing, return top items as general tech/business news
+  const finalResults = filtered.length > 0 ? filtered : items.slice(0, 5);
+
+  return finalResults.slice(0, config.maxCandidatesPerSource).map((item) =>
+    normalizeCandidate({
+      source: '36kr',
+      title: (item.title || '').replace(/<[^>]+>/g, ''),
+      summary: (item.contentSnippet || '').slice(0, 500),
+      url: item.link || '',
+      author: item.creator || '',
+      publishedAt: item.pubDate || new Date().toISOString(),
+      contentSnippet: (item.contentSnippet || '').slice(0, 500),
+    }),
+  );
+}
+
+// --- GitHub Trending ---
+async function collectGithubTrending(query, config, fetchImpl) {
+  // GitHub Trending doesn't have a search API — we scrape the trending page
+  // and optionally filter by query terms
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), config.requestTimeoutMs);
+  const html = await fetchText(
+    'https://github.com/trending?since=daily',
+    {
+      headers: {
+        'User-Agent': config.userAgent,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+      signal: controller.signal,
+    },
+    fetchImpl,
+  );
+  clearTimeout(timeout);
+
+  const $ = cheerio.load(html);
+  const rawResults = [];
+
+  $('article.Box-row').each((_, element) => {
+    const node = $(element);
+    const repoLink = node.find('h2 a').first();
+    const repoName = repoLink.text().trim().replace(/\s+/g, '');
+    const href = repoLink.attr('href') || '';
+    const desc = node.find('p').first().text().trim();
+    const lang = node.find('[itemprop="programmingLanguage"]').text().trim();
+    const stars = node.find('.Link--muted.d-inline-block.mr-3').first().text().trim();
+    if (repoName && href) {
+      rawResults.push({
+        title: repoName,
+        url: `https://github.com${href}`,
+        summary: `${desc}${lang ? ` [${lang}]` : ''}${stars ? ` ★ ${stars}` : ''}`,
+        description: desc,
+      });
+    }
+  });
+
+  // Filter by query if provided (e.g. "Rust" only shows Rust-related repos)
+  const queryLower = query.toLowerCase();
+  const queryParts = tokenizeQuery(query);
+  const filtered = queryParts.length > 0
+    ? rawResults.filter((r) => {
+        const text = `${r.title} ${r.summary} ${r.description}`.toLowerCase();
+        return queryParts.some((part) => text.includes(part)) || text.includes(queryLower);
+      })
+    : rawResults;
+
+  // If filtering returned nothing concrete, return top trending items as-is
+  const finalResults = filtered.length > 0 ? filtered : rawResults;
+
+  return finalResults.slice(0, config.maxCandidatesPerSource).map((item) =>
+    normalizeCandidate({
+      source: 'github-trending',
+      title: item.title,
+      summary: item.summary || '',
+      url: item.url,
+      author: item.title.split('/')[0] || '',
+      contentSnippet: item.summary || '',
+    }),
+  );
+}
+
+// --- V2EX ---
+async function collectV2ex(query, config, fetchImpl) {
+  // V2EX doesn't have an official search API — use the SOV2EX search service
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), config.requestTimeoutMs);
+  const response = await fetchImpl(
+    `https://www.sov2ex.com/api/search?q=${encodeURIComponent(query)}&sort=created&size=${config.maxCandidatesPerSource}`,
+    {
+      headers: {
+        'User-Agent': config.userAgent,
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    },
+  );
+  clearTimeout(timeout);
+
+  if (!response.ok) {
+    // Fallback: scrape V2EX hot topics page
+    return collectV2exFallback(query, config, fetchImpl);
+  }
+
+  const payload = await response.json();
+  const hits = payload?.hits || [];
+
+  return hits.slice(0, config.maxCandidatesPerSource).map((hit) => {
+    const source = hit._source || hit;
+    return normalizeCandidate({
+      source: 'v2ex',
+      title: source.title || '',
+      summary: (source.content || '').slice(0, 500),
+      url: source.id ? `https://www.v2ex.com/t/${source.id}` : '',
+      author: source.member || source.creator || '',
+      publishedAt: source.created ? new Date(source.created).toISOString() : new Date().toISOString(),
+      contentSnippet: (source.content || '').replace(/<[^>]+>/g, '').slice(0, 500),
+    });
+  });
+}
+
+async function collectV2exFallback(query, config, fetchImpl) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), config.requestTimeoutMs);
+  const html = await fetchText(
+    `https://www.v2ex.com/?tab=all`,
+    {
+      headers: {
+        'User-Agent': config.userAgent,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+      signal: controller.signal,
+    },
+    fetchImpl,
+  );
+  clearTimeout(timeout);
+
+  const $ = cheerio.load(html);
+  const rawResults = [];
+
+  $('span.item_title a').each((_, element) => {
+    const node = $(element);
+    const title = node.text().trim();
+    const href = node.attr('href') || '';
+    if (title && href) {
+      rawResults.push({
+        title,
+        url: href.startsWith('http') ? href : `https://www.v2ex.com${href}`,
+      });
+    }
+  });
+
+  const queryLower = query.toLowerCase();
+  const queryParts = tokenizeQuery(query);
+  const filtered = queryParts.length > 0
+    ? rawResults.filter((r) => {
+        const text = r.title.toLowerCase();
+        return queryParts.some((part) => text.includes(part)) || text.includes(queryLower);
+      })
+    : rawResults;
+
+  const finalResults = filtered.length > 0 ? filtered : rawResults.slice(0, 5);
+
+  return finalResults.slice(0, config.maxCandidatesPerSource).map((item) =>
+    normalizeCandidate({
+      source: 'v2ex',
+      title: item.title,
+      summary: '',
+      url: item.url,
+      author: '',
+      contentSnippet: '',
+    }),
+  );
+}
+
+// --- 华尔街见闻 (wallstreetcn) ---
+async function collectWallstreetcn(query, config, fetchImpl) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), config.requestTimeoutMs);
+  const response = await fetchImpl(
+    `https://api-one.wallstcn.com/apiv1/search/article?query=${encodeURIComponent(query)}&limit=${config.maxCandidatesPerSource}`,
+    {
+      headers: {
+        'User-Agent': config.userAgent,
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    },
+  );
+  clearTimeout(timeout);
+
+  if (!response.ok) {
+    throw new Error(`wallstreetcn search API failed with ${response.status}`);
+  }
+
+  const payload = await response.json();
+  const items = payload?.data?.items || [];
+
+  return items.slice(0, config.maxCandidatesPerSource).map((item) =>
+    normalizeCandidate({
+      source: 'wallstreetcn',
+      title: (item.title || item.highlight_title || '').replace(/<[^>]+>/g, ''),
+      summary: (item.content || item.content_short || '').slice(0, 500),
+      url: item.uri || (item.id ? `https://wallstreetcn.com/articles/${item.id}` : ''),
+      author: item.author?.display_name || '',
+      publishedAt: item.display_time ? new Date(item.display_time * 1000).toISOString() : new Date().toISOString(),
+      contentSnippet: (item.content || '').replace(/<[^>]+>/g, '').slice(0, 500),
+    }),
+  );
+}
+
 export function createSourceCollectors({ config, fetchImpl = fetch }) {
   return {
     async collect(task) {
       const enabledSources = task.sources?.length
         ? task.sources
-        : ['official-ai-news', 'google-news-rss', 'duckduckgo-search', 'twitterapi.io', 'hackernews', 'reddit', 'brave-search', 'bilibili', 'baidu', 'bing', 'weixin', 'sogou'];
+        : ['official-ai-news', 'google-news-rss', 'duckduckgo-search', 'twitterapi.io', 'hackernews', 'reddit', 'brave-search', 'bilibili', 'baidu', 'bing', 'weixin', 'sogou', 'eastmoney', '36kr', 'github-trending', 'v2ex', 'wallstreetcn'];
       const tasks = [];
 
       if (enabledSources.includes('official-ai-news')) {
@@ -799,6 +1140,26 @@ export function createSourceCollectors({ config, fetchImpl = fetch }) {
 
       if (enabledSources.includes('sogou')) {
         tasks.push(collectSogou(task.query, config, fetchImpl));
+      }
+
+      if (enabledSources.includes('eastmoney')) {
+        tasks.push(collectEastmoney(task.query, config, fetchImpl));
+      }
+
+      if (enabledSources.includes('36kr')) {
+        tasks.push(collect36kr(task.query, config, fetchImpl));
+      }
+
+      if (enabledSources.includes('github-trending')) {
+        tasks.push(collectGithubTrending(task.query, config, fetchImpl));
+      }
+
+      if (enabledSources.includes('v2ex')) {
+        tasks.push(collectV2ex(task.query, config, fetchImpl));
+      }
+
+      if (enabledSources.includes('wallstreetcn')) {
+        tasks.push(collectWallstreetcn(task.query, config, fetchImpl));
       }
 
       const results = await Promise.allSettled(tasks);

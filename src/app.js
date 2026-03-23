@@ -2,6 +2,17 @@ import express from 'express';
 import path from 'node:path';
 import { z } from 'zod';
 
+const validSources = ['google-news-rss', 'duckduckgo-search', 'twitterapi.io', 'official-ai-news', 'brave-search', 'hackernews', 'reddit', 'bilibili', 'baidu', 'bing', 'weixin', 'sogou', 'eastmoney', '36kr', 'github-trending', 'v2ex', 'wallstreetcn'];
+
+// Sources that perform actual query-based search (exclude official-ai-news which scrapes
+// fixed AI company pages, and twitterapi.io which injects vendor-specific terms)
+const searchSources = ['google-news-rss', 'duckduckgo-search', 'brave-search', 'hackernews', 'reddit', 'bilibili', 'baidu', 'bing', 'weixin', 'sogou', 'eastmoney', '36kr', 'github-trending', 'v2ex', 'wallstreetcn'];
+
+const searchSchema = z.object({
+  query: z.string().min(1).max(200),
+  sources: z.array(z.enum(validSources)).min(1).optional(),
+});
+
 const taskSchema = z.object({
   name: z.string().min(2).max(80),
   type: z.enum(['keyword', 'discovery']),
@@ -10,10 +21,10 @@ const taskSchema = z.object({
   intervalMinutes: z.number().int().min(5).max(1440),
   webhookUrl: z.union([z.string().url(), z.literal('')]).optional().default(''),
   enabled: z.boolean().optional().default(true),
-  sources: z.array(z.enum(['google-news-rss', 'duckduckgo-search', 'twitterapi.io', 'official-ai-news', 'brave-search', 'hackernews', 'reddit', 'bilibili', 'baidu', 'bing', 'weixin', 'sogou'])).min(2),
+  sources: z.array(z.enum(validSources)).min(2),
 });
 
-export function createApp({ store, monitorService, sseHub }) {
+export function createApp({ store, monitorService, sseHub, collectors, aiService }) {
   const app = express();
 
   app.use(express.json());
@@ -103,6 +114,43 @@ export function createApp({ store, monitorService, sseHub }) {
     try {
       const result = await monitorService.runTask(request.params.taskId, { manual: true });
       response.json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post('/api/search', async (request, response, next) => {
+    try {
+      const payload = searchSchema.parse(request.body);
+      const pseudoTask = {
+        query: payload.query,
+        type: 'search',
+        description: '',
+        sources: payload.sources || searchSources,
+      };
+      const candidates = collectors ? await collectors.collect(pseudoTask) : [];
+
+      if (aiService) {
+        await Promise.all(
+          candidates.map(async (candidate) => {
+            try {
+              candidate.evaluation = await aiService.evaluateCandidate(pseudoTask, candidate);
+            } catch {
+              candidate.evaluation = null;
+            }
+          }),
+        );
+      }
+
+      // Sort: AI-evaluated relevant first, then by confidence descending
+      candidates.sort((a, b) => {
+        const aRel = a.evaluation?.relevant ? 1 : 0;
+        const bRel = b.evaluation?.relevant ? 1 : 0;
+        if (aRel !== bRel) return bRel - aRel;
+        return (b.evaluation?.confidence || 0) - (a.evaluation?.confidence || 0);
+      });
+
+      response.json({ query: payload.query, results: candidates });
     } catch (error) {
       next(error);
     }

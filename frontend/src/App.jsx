@@ -1,6 +1,6 @@
 import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bell, CheckCircle2, Clock3, Flame, LayoutDashboard, Play, Radar, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Bell, Flame, LayoutDashboard, Play, Radar, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { CardSpotlight } from './components/ui/card-spotlight.jsx';
 import { HoverBorderGradient } from './components/ui/hover-border-gradient.jsx';
 import { Spotlight } from './components/ui/spotlight.jsx';
@@ -19,12 +19,17 @@ const sourceLabels = {
   'bing': 'Bing',
   'weixin': '微信公众号',
   'sogou': '搜狗',
+  'eastmoney': '东方财富',
+  '36kr': '36氪',
+  'github-trending': 'GitHub Trending',
+  'v2ex': 'V2EX',
+  'wallstreetcn': '华尔街见闻',
   'openai-newsroom': 'OpenAI Newsroom',
   'anthropic-newsroom': 'Anthropic Newsroom',
   'google-deepmind-news': 'Google DeepMind News',
 };
 
-const defaultSources = ['google-news-rss', 'duckduckgo-search', 'twitterapi.io', 'official-ai-news', 'hackernews', 'brave-search', 'bilibili', 'bing', 'weixin'];
+const defaultSources = ['google-news-rss', 'duckduckgo-search', 'twitterapi.io', 'brave-search', 'hackernews', 'reddit', 'bilibili', 'baidu', 'bing', 'weixin', 'sogou', 'eastmoney', '36kr', 'github-trending', 'v2ex', 'wallstreetcn'];
 
 const defaultForm = {
   name: '',
@@ -109,65 +114,6 @@ function StatusPill({ children, tone = 'slate' }) {
   );
 }
 
-function formatCandidateReason(candidate) {
-  const evaluation = candidate.evaluation || {};
-  const tags = evaluation.tags || [];
-
-  if (tags.includes('AI服务降级')) {
-    return evaluation.reason || 'AI 服务已自动降级，当前结果由规则补充判断生成。';
-  }
-
-  return evaluation.reason || '系统已生成候选判断，可直接用于后续筛选。';
-}
-
-function formatCandidateTags(candidate) {
-  const evaluation = candidate.evaluation || {};
-  const tags = Array.isArray(evaluation.tags) ? evaluation.tags : [];
-
-  return tags.slice(0, 3).map((tag) => {
-    if (tag === 'AI服务降级') {
-      return 'AI降级';
-    }
-
-    if (tag === '规则补充判断') {
-      return '规则判断';
-    }
-
-    if (tag === '相关性偏弱') {
-      return '相关性偏弱';
-    }
-
-    return tag;
-  });
-}
-
-function getCandidateLane(candidate) {
-  const evaluation = candidate.evaluation || {};
-  const confidence = Number(evaluation.confidence || 0);
-
-  if (evaluation.actionLevel === 'priority_followup') {
-    return 'priority';
-  }
-
-  if (evaluation.actionLevel === 'watch') {
-    return 'watch';
-  }
-
-  if (evaluation.actionLevel === 'hold') {
-    return 'hold';
-  }
-
-  if (evaluation.relevant && confidence >= 0.72 && evaluation.authenticity !== 'fake_or_irrelevant') {
-    return 'priority';
-  }
-
-  if (evaluation.authenticity === 'unclear' || evaluation.relevant || confidence >= 0.45) {
-    return 'watch';
-  }
-
-  return 'hold';
-}
-
 function resolveNotificationEventId(notification, events) {
   const payload = notification.payload || {};
 
@@ -222,27 +168,6 @@ function MetricCard({ label, value, tone = 'sky' }) {
   );
 }
 
-function OverviewStatCard({ label, value, note, tone = 'sky' }) {
-  const toneStyles = {
-    sky: 'border-sky-400/18 bg-sky-400/8 text-sky-100',
-    cyan: 'border-cyan-400/18 bg-cyan-400/8 text-cyan-100',
-    emerald: 'border-emerald-400/18 bg-emerald-400/8 text-emerald-100',
-    amber: 'border-amber-400/18 bg-amber-400/8 text-amber-100',
-  };
-
-  return (
-    <div className="rounded-[22px] border border-white/8 bg-white/[0.03] p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm text-slate-400">{label}</p>
-          <p className="mt-3 font-heading text-3xl text-white">{value}</p>
-        </div>
-        <span className={cn('rounded-full border px-3 py-1 text-xs font-medium', toneStyles[tone])}>{note}</span>
-      </div>
-    </div>
-  );
-}
-
 function HotspotCard({ event, index, isHighlighted, registerRef }) {
   return (
     <motion.article
@@ -286,146 +211,6 @@ function HotspotCard({ event, index, isHighlighted, registerRef }) {
         </a>
       </div>
     </motion.article>
-  );
-}
-
-function CandidateCard({ candidate, index, compact = false, showLink = false }) {
-  const evaluation = candidate.evaluation || {};
-  const tone = evaluation.relevant ? 'emerald' : evaluation.authenticity === 'unclear' ? 'amber' : 'rose';
-  const resultLabel = evaluation.relevant ? '通过' : evaluation.authenticity === 'unclear' ? '待人工' : '已拒绝';
-
-  return (
-    <motion.article
-      key={candidate.id}
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, delay: index * 0.02 }}
-      className="rounded-[24px] border border-white/10 bg-white/[0.035] p-5"
-    >
-      <div className="flex flex-wrap items-center gap-2 text-xs uppercase tracking-[0.18em] text-slate-500">
-        <span>{sourceLabels[candidate.source] || candidate.source}</span>
-        <span>{formatDate(candidate.detectedAt)}</span>
-      </div>
-      <h3 className="mt-3 font-heading text-lg leading-7 text-white">{candidate.title}</h3>
-      <p className="mt-3 text-sm leading-7 text-slate-300">{candidate.summary || candidate.contentSnippet || '暂无摘要'}</p>
-      <div className="mt-4 flex flex-wrap gap-2">
-        <StatusPill tone={tone}>{resultLabel}</StatusPill>
-        <StatusPill tone="slate">可信度 {Math.round((evaluation.confidence || 0) * 100)}%</StatusPill>
-        <StatusPill tone="slate">{evaluation.authenticity || '未评估'}</StatusPill>
-        {formatCandidateTags(candidate).map((tag) => (
-          <StatusPill key={tag} tone={tag === 'AI降级' ? 'amber' : 'slate'}>
-            {tag}
-          </StatusPill>
-        ))}
-      </div>
-      <p className="mt-3 text-sm leading-7 text-slate-500">{formatCandidateReason(candidate)}</p>
-      {!compact && showLink && candidate.url ? (
-        <div className="mt-4">
-          <a
-            href={candidate.url}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.04] px-4 py-2 text-sm text-slate-200 transition hover:border-white/20 hover:text-white"
-          >
-            查看原文
-          </a>
-        </div>
-      ) : null}
-    </motion.article>
-  );
-}
-
-function IntelligenceCandidateCard({ candidate, index }) {
-  const evaluation = candidate.evaluation || {};
-  const confidence = Math.round((evaluation.confidence || 0) * 100);
-  const tone = evaluation.relevant ? 'emerald' : evaluation.authenticity === 'unclear' ? 'amber' : 'slate';
-  const statusLabel = evaluation.relevant ? '优先跟进' : evaluation.authenticity === 'unclear' ? '继续观察' : '暂缓处理';
-
-  return (
-    <motion.article
-      key={candidate.id}
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, delay: index * 0.02 }}
-      className="min-w-0 rounded-[26px] border border-white/10 bg-white/[0.035] p-5"
-    >
-      <div className="flex min-w-0 flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-2 text-xs uppercase tracking-[0.16em] text-slate-500">
-          <span>{sourceLabels[candidate.source] || candidate.source}</span>
-          <span>{formatDate(candidate.detectedAt)}</span>
-        </div>
-
-        <h3 className="max-w-[28ch] break-words font-heading text-[1.55rem] leading-9 text-white">{candidate.title}</h3>
-
-        <p className="max-w-none break-words text-sm leading-7 text-slate-300">
-          {candidate.summary || candidate.contentSnippet || '系统已收录该候选，等待进一步判断。'}
-        </p>
-
-        <p className="break-words rounded-2xl border border-white/8 bg-slate-950/60 px-4 py-3 text-sm leading-7 text-slate-400">
-          {formatCandidateReason(candidate)}
-        </p>
-
-        <div className="rounded-[22px] border border-white/8 bg-slate-950/55 p-4">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="space-y-3">
-              <StatusPill tone={tone}>{statusLabel}</StatusPill>
-              <div>
-                <p className="text-sm text-slate-500">可信度</p>
-                <p className="mt-2 font-heading text-3xl text-white">{confidence}%</p>
-              </div>
-            </div>
-
-            {candidate.url ? (
-              <a
-                href={candidate.url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex min-h-11 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] px-5 py-2 text-sm text-slate-200 transition hover:border-white/20 hover:text-white"
-              >
-                查看原文
-              </a>
-            ) : null}
-          </div>
-
-          <div className="mt-4 flex flex-wrap gap-2 border-t border-white/8 pt-4">
-            <StatusPill tone="slate">{evaluation.authenticity || '未评估'}</StatusPill>
-            {formatCandidateTags(candidate).map((tag) => (
-              <StatusPill key={tag} tone={tag === 'AI降级' ? 'amber' : 'slate'}>
-                {tag}
-              </StatusPill>
-            ))}
-          </div>
-        </div>
-      </div>
-    </motion.article>
-  );
-}
-
-function IntelligenceLane({ title, note, tone, items }) {
-  const toneClass = {
-    emerald: 'border-emerald-400/18 bg-emerald-400/8 text-emerald-100',
-    amber: 'border-amber-400/18 bg-amber-400/8 text-amber-100',
-    slate: 'border-white/10 bg-white/[0.04] text-slate-200',
-  };
-
-  return (
-    <div className="min-w-0 rounded-[26px] border border-white/10 bg-white/[0.03] p-4 sm:p-5">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h3 className="font-heading text-xl text-white">{title}</h3>
-          <p className="mt-2 text-sm leading-6 text-slate-400">{note}</p>
-        </div>
-        <span className={cn('rounded-full border px-3 py-1 text-xs font-medium', toneClass[tone])}>{items.length} 条</span>
-      </div>
-
-      <div className="mt-4 grid gap-4">
-        {items.length ? (
-          items.map((candidate, index) => <IntelligenceCandidateCard key={candidate.id} candidate={candidate} index={index} />)
-        ) : (
-          <EmptyState title="当前分组为空" description="新候选进入后，系统会根据相关性、可信度和跟进优先级自动归类。" />
-        )}
-      </div>
-    </div>
   );
 }
 
@@ -651,6 +436,9 @@ function App() {
   const [notificationPermissionState, setNotificationPermissionState] = useState(
     typeof window !== 'undefined' && window.Notification ? Notification.permission : 'default',
   );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [searchLoading, setSearchLoading] = useState(false);
   const notificationStateRef = useRef({ initialized: false, knownIds: new Set() });
   const hotspotRefs = useRef(new Map());
 
@@ -658,20 +446,6 @@ function App() {
     const today = new Date().toDateString();
     return dashboard.events.filter((event) => new Date(event.detectedAt).toDateString() === today).length;
   }, [dashboard.events]);
-
-  const pendingReviewCount = useMemo(() => {
-    return dashboard.candidates.filter((candidate) => candidate.evaluation?.authenticity === 'unclear').length;
-  }, [dashboard.candidates]);
-
-  const candidateLanes = useMemo(() => {
-    return dashboard.candidates.reduce(
-      (groups, candidate) => {
-        groups[getCandidateLane(candidate)].push(candidate);
-        return groups;
-      },
-      { priority: [], watch: [], hold: [] },
-    );
-  }, [dashboard.candidates]);
 
   const notificationCount = unreadNotificationIds.length;
 
@@ -960,6 +734,26 @@ function App() {
     });
   }
 
+  async function handleSearch(event) {
+    event.preventDefault();
+    const trimmed = searchQuery.trim();
+    if (!trimmed) return;
+
+    setSearchLoading(true);
+    try {
+      const payload = await requestJson('/api/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: trimmed }),
+      });
+      setSearchResults(payload.results || []);
+    } catch (error) {
+      pushToast('搜索失败', error.message);
+    } finally {
+      setSearchLoading(false);
+    }
+  }
+
   function registerHotspotRef(eventId, node) {
     if (node) {
       hotspotRefs.current.set(eventId, node);
@@ -986,7 +780,7 @@ function App() {
   const tabs = [
     { id: 'radar', label: '热点雷达', icon: LayoutDashboard },
     { id: 'tasks', label: '监控词', icon: Radar },
-    { id: 'search', label: '搜索流', icon: Search },
+    { id: 'search', label: '搜索', icon: Search },
   ];
 
   function renderRadarPage() {
@@ -1171,66 +965,88 @@ function App() {
     return (
       <section className="mt-6 grid gap-6">
         <CardSpotlight className="p-5 sm:p-6">
-          <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
-            <div>
-              <h2 className="font-heading text-[1.7rem] font-semibold text-white">候选情报概览</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-400">先看优先级分布，再直接进入对应分组处理。</p>
+          <form onSubmit={handleSearch} className="flex flex-col gap-4 sm:flex-row sm:items-center">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-500" />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="搜索热点内容..."
+                className="min-h-14 w-full rounded-2xl border border-white/10 bg-slate-950/70 pl-12 pr-4 text-white outline-none transition placeholder:text-slate-500 focus:border-sky-400/50"
+              />
             </div>
+            <HoverBorderGradient type="submit" disabled={searchLoading} className="min-w-28 gap-2 px-6 py-3">
+              <Search className="h-4 w-4" />
+              {searchLoading ? '搜索中...' : '搜索'}
+            </HoverBorderGradient>
+          </form>
+        </CardSpotlight>
 
-            <div className="grid flex-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <OverviewStatCard label="优先跟进" value={candidateLanes.priority.length} note="立即处理" tone="emerald" />
-              <OverviewStatCard label="继续观察" value={candidateLanes.watch.length} note="等待补强" tone="amber" />
-              <OverviewStatCard label="暂缓处理" value={candidateLanes.hold.length} note="先放入池" tone="sky" />
-              <OverviewStatCard label="待人工核验" value={pendingReviewCount} note="人工判断" tone="cyan" />
+        <div className="grid gap-4">
+          {searchLoading ? (
+            <div className="flex items-center justify-center py-16">
+              <RefreshCw className="h-6 w-6 animate-spin text-sky-300" />
+              <span className="ml-3 text-sm text-slate-400">正在从多个来源获取并评估结果...</span>
             </div>
-          </div>
+          ) : searchResults.length ? (
+            searchResults.map((item, index) => {
+              const ev = item.evaluation || {};
+              const confidence = Math.round((ev.confidence || 0) * 100);
+              const relevantTone = ev.relevant ? 'emerald' : ev.authenticity === 'unclear' ? 'amber' : 'rose';
+              const relevantLabel = ev.relevant ? '相关' : ev.authenticity === 'unclear' ? '待确认' : '低相关';
 
-          <div className="mt-4 grid gap-3 xl:grid-cols-[1.2fr_0.8fr]">
-            <div className="rounded-[22px] border border-white/8 bg-white/[0.03] p-4">
-              <p className="text-sm text-slate-400">来源覆盖</p>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                {defaultSources.map((source) => {
-                  const count = dashboard.candidates.filter((item) => item.source === source).length;
-
-                  return (
-                    <div key={source} className="flex items-center justify-between gap-3 rounded-2xl border border-white/8 bg-slate-950/50 px-4 py-3 text-sm text-slate-300">
-                      <span>{sourceLabels[source]}</span>
-                      <span className="font-heading text-lg text-white">{count}</span>
+              return (
+                <motion.article
+                  key={item.id}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.22, delay: index * 0.02 }}
+                  className="rounded-[26px] border border-white/10 bg-white/[0.035] p-5"
+                >
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs uppercase tracking-[0.18em] text-slate-500">
+                        <StatusPill tone={relevantTone}>{relevantLabel}</StatusPill>
+                        <StatusPill tone="sky">{sourceLabels[item.source] || item.source}</StatusPill>
+                        {ev.confidence != null ? <StatusPill tone="slate">可信度 {confidence}%</StatusPill> : null}
+                        <span>{formatDate(item.publishedAt || item.detectedAt)}</span>
+                      </div>
+                      <h3 className="mt-4 font-heading text-[1.45rem] leading-8 text-white">{ev.headline || item.title}</h3>
+                      <p className="mt-3 text-sm leading-7 text-slate-300">
+                        {ev.summary || item.summary || item.contentSnippet || '暂无摘要'}
+                      </p>
+                      {ev.reason ? (
+                        <p className="mt-3 text-sm leading-7 text-slate-500">{ev.reason}</p>
+                      ) : null}
+                      {ev.tags?.length ? (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {ev.authenticity ? <StatusPill tone="slate">{ev.authenticity}</StatusPill> : null}
+                          {ev.tags.slice(0, 4).map((tag) => (
+                            <StatusPill key={tag} tone="slate">{tag}</StatusPill>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="rounded-[22px] border border-white/8 bg-white/[0.03] p-4">
-              <p className="text-sm text-slate-400">处理节奏</p>
-              <div className="mt-4 space-y-3 text-sm leading-6 text-slate-300">
-                <div className="flex items-start gap-3">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-300" />
-                  <p>优先跟进先看高相关、高可信度候选，适合直接进入选题或脚本准备。</p>
-                </div>
-                <div className="flex items-start gap-3">
-                  <Clock3 className="mt-0.5 h-4 w-4 text-amber-300" />
-                  <p>继续观察适合等待更多来源补强，避免被单一信号带偏。</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </CardSpotlight>
-
-        <CardSpotlight className="p-6 sm:p-7">
-          <SectionHeader
-            title="候选情报台"
-            note="按处理优先级分组查看候选，直接决定下一步跟进动作。"
-            action={<p className="text-sm text-slate-500">共 {dashboard.candidates.length} 条候选</p>}
-          />
-
-          <div className="grid gap-4 xl:grid-cols-2 2xl:grid-cols-3">
-            <IntelligenceLane title="优先跟进" note="适合直接进入内容跟进、评论研判或选题发散。" tone="emerald" items={candidateLanes.priority} />
-            <IntelligenceLane title="继续观察" note="已有信号但还不够扎实，建议等待更多来源或二次验证。" tone="amber" items={candidateLanes.watch} />
-            <IntelligenceLane title="暂缓处理" note="当前相关性或可信度偏弱，先留在情报池即可。" tone="slate" items={candidateLanes.hold} />
-          </div>
-        </CardSpotlight>
+                    {item.url ? (
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-2 inline-flex shrink-0 items-center rounded-full border border-white/10 bg-white/[0.04] px-5 py-2.5 text-sm text-slate-200 transition hover:border-white/20 hover:text-white"
+                      >
+                        查看
+                      </a>
+                    ) : null}
+                  </div>
+                </motion.article>
+              );
+            })
+          ) : searchQuery.trim() ? (
+            <EmptyState title="没有搜索结果" description="尝试更换关键词，或扩大搜索范围。" />
+          ) : (
+            <EmptyState title="输入关键词开始搜索" description="搜索结果将从多个信息来源实时获取，并经过 AI 评估后展示。" />
+          )}
+        </div>
       </section>
     );
   }

@@ -78,6 +78,8 @@ describe('createApp', () => {
       store,
       monitorService,
       sseHub: { addClient() {} },
+      collectors: { async collect() { return []; } },
+      aiService: { async evaluateCandidate() { return { relevant: false, confidence: 0.1, authenticity: 'unclear' }; } },
     });
   });
 
@@ -168,5 +170,23 @@ describe('createApp', () => {
     expect(response.status).toBe(200);
     expect(response.body.ok).toBe(true);
     await expect(store.getTask(task.id)).resolves.toBeNull();
+  });
+
+  it('searches with a query and returns results', async () => {
+    const response = await request(app)
+      .post('/api/search')
+      .send({ query: 'OpenAI GPT release' });
+
+    expect(response.status).toBe(200);
+    expect(response.body.query).toBe('OpenAI GPT release');
+    expect(Array.isArray(response.body.results)).toBe(true);
+  });
+
+  it('rejects search with empty query', async () => {
+    const response = await request(app)
+      .post('/api/search')
+      .send({ query: '' });
+
+    expect(response.status).toBe(400);
   });
 });

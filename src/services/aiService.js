@@ -92,9 +92,23 @@ export class AiService {
       return fallbackEvaluation(task, candidate);
     }
 
+    const isSearch = task.type === 'search';
+
+    const promptLines = isSearch
+      ? [
+          '你是一名搜索结果审核助手，负责判断搜索结果是否与用户的搜索关键词直接相关。',
+          '评估标准：结果必须直接提及或围绕搜索关键词本身展开。仅仅包含个别相同词汇但主题完全不同的结果应判定为不相关。',
+          '搜索主题不限于任何特定领域，可能涉及 AI、编程、金融、科技或其他任何方向。请根据搜索关键词本身判断相关性。',
+          '请识别伪相关、标题党、关键词堆砌和缺乏可信来源的内容。',
+        ]
+      : [
+          '你是一名热点监控审核助手，负责判断候选内容是否与用户设定的监控主题相关、值得用户继续跟进。',
+          '监控主题可能涉及 AI、编程、金融或其他任何领域。请严格基于监控主题本身判断相关性，不要假设特定行业偏好。',
+          '请识别伪相关、标题党、关键词堆砌、旧闻翻炒和缺乏可信来源的内容。',
+        ];
+
     const prompt = [
-      '你是一名热点监控审核助手，负责判断候选内容是否值得视频创作者继续跟进。',
-      '请识别伪相关、标题党、关键词堆砌、旧闻翻炒和缺乏可信来源的内容。',
+      ...promptLines,
       '只允许输出 JSON，不要输出 Markdown，不要输出额外说明。',
       '严格使用下面的 JSON 模板，summary、reason、tags 必须全部使用简体中文：',
       JSON.stringify(
@@ -115,9 +129,9 @@ export class AiService {
       '- authenticity 只能是 confirmed、likely、unclear、fake_or_irrelevant 之一。',
       '- actionLevel 只能是 priority_followup、watch、hold 之一。',
       '- confidence 必须是 0 到 1 之间的小数。',
-      `监控任务类型：${task.type}。`,
-      `监控主题：${task.query}。`,
-      `任务说明：${task.description || '无额外说明'}。`,
+      isSearch ? `搜索关键词：${task.query}。` : `监控任务类型：${task.type}。`,
+      isSearch ? '' : `监控主题：${task.query}。`,
+      isSearch ? '' : `任务说明：${task.description || '无额外说明'}。`,
       `候选来源：${candidate.source}。`,
       `候选标题：${candidate.title}。`,
       `候选摘要：${candidate.summary || '无'}。`,
@@ -128,7 +142,11 @@ export class AiService {
         ? `社交互动数据：点赞 ${candidate.likeCount || 0}、转发 ${candidate.retweetCount || 0}、浏览 ${candidate.viewCount || 0}、粉丝 ${candidate.followerCount || 0}、认证账号 ${candidate.isVerified ? '是' : '否'}。互动量低的推文可信度更低。`
         : '',
       '如果证据不足，请降低 confidence，并在 reason 中明确写出不确定原因。',
-    ].join('\n');
+    ].filter(Boolean).join('\n');
+
+    const systemMessage = isSearch
+      ? 'You evaluate search result relevance to the user query. Output JSON only.'
+      : 'You evaluate hotspot relevance and authenticity. Output JSON only.';
 
     try {
       const response = await this.client.chat.completions.create({
@@ -138,7 +156,7 @@ export class AiService {
         messages: [
           {
             role: 'system',
-            content: 'You evaluate hotspot relevance and authenticity. Output JSON only.',
+            content: systemMessage,
           },
           {
             role: 'user',
