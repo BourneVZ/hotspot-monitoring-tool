@@ -1,5 +1,8 @@
 import * as cheerio from 'cheerio';
 import Parser from 'rss-parser';
+import { createLogger } from './logger.js';
+
+const log = createLogger('sources');
 
 const parser = new Parser();
 
@@ -1162,8 +1165,16 @@ export function createSourceCollectors({ config, fetchImpl = fetch }) {
         tasks.push(collectWallstreetcn(task.query, config, fetchImpl));
       }
 
+      log.info(`Collecting from ${tasks.length} sources for query "${task.query}"`);
       const results = await Promise.allSettled(tasks);
-      return uniqueByUrl(results.flatMap((result) => (result.status === 'fulfilled' ? result.value : [])));
+      const succeeded = results.filter((r) => r.status === 'fulfilled');
+      const failed = results.filter((r) => r.status === 'rejected');
+      if (failed.length) {
+        log.warn(`${failed.length} source(s) failed: ${failed.map((r) => r.reason?.message || 'unknown').join('; ')}`);
+      }
+      const all = uniqueByUrl(results.flatMap((result) => (result.status === 'fulfilled' ? result.value : [])));
+      log.info(`Collection done: ${all.length} unique candidates from ${succeeded.length}/${results.length} sources`);
+      return all;
     },
   };
 }

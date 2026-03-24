@@ -1,4 +1,7 @@
 import OpenAI from 'openai';
+import { createLogger } from './logger.js';
+
+const log = createLogger('ai');
 
 function clampConfidence(value) {
   const numericValue = Number(value);
@@ -177,6 +180,7 @@ export class AiService {
       : 'You evaluate hotspot relevance and authenticity. Output JSON only.';
 
     try {
+      log.debug(`Evaluating: "${candidate.title?.slice(0, 80)}" (source: ${candidate.source})`);
       const response = await this.client.chat.completions.create({
         model: this.config.uniApiModel,
         temperature: 0.1,
@@ -219,6 +223,7 @@ export class AiService {
         tags: Array.isArray(parsed.tags) ? parsed.tags.filter(Boolean) : [],
       };
     } catch (error) {
+      log.warn(`AI call failed for "${candidate.title?.slice(0, 80)}": ${error.message}`);
       const fallback = fallbackEvaluation(task, candidate);
       return {
         ...fallback,

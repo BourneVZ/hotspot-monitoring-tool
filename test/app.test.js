@@ -128,7 +128,7 @@ describe('createApp', () => {
     app = createApp({
       store,
       monitorService,
-      sseHub: { addClient() {} },
+      sseHub: { addClient() {}, broadcast() {} },
       collectors: { async collect() { return []; } },
       aiService: { async evaluateCandidate() { return { relevant: false, confidence: 0.1, relevanceScore: 10, importance: 'low', authenticity: 'unclear' }; } },
     });
@@ -200,7 +200,8 @@ describe('createApp', () => {
 
     const response = await request(app).post(`/api/tasks/${task.id}/run`).send({});
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(202);
+    expect(response.body).toEqual({ accepted: true, taskId: task.id, taskName: task.name });
     expect(monitorService.runTask).toHaveBeenCalledWith(task.id, { manual: true });
   });
 
@@ -223,14 +224,14 @@ describe('createApp', () => {
     await expect(store.getTask(task.id)).resolves.toBeNull();
   });
 
-  it('searches with a query and returns results', async () => {
+  it('searches with a query and returns 202 accepted', async () => {
     const response = await request(app)
       .post('/api/search')
       .send({ query: 'OpenAI GPT release' });
 
-    expect(response.status).toBe(200);
-    expect(response.body.query).toBe('OpenAI GPT release');
-    expect(Array.isArray(response.body.results)).toBe(true);
+    expect(response.status).toBe(202);
+    expect(response.body.searchId).toBeDefined();
+    expect(response.body.status).toBe('started');
   });
 
   it('rejects search with empty query', async () => {
@@ -354,7 +355,7 @@ describe('GET /api/events — sorting', () => {
     app = createApp({
       store,
       monitorService: { runTask: vi.fn() },
-      sseHub: { addClient() {} },
+      sseHub: { addClient() {}, broadcast() {} },
       collectors: null,
       aiService: null,
     });
@@ -430,8 +431,9 @@ describe('GET /api/events — sorting', () => {
 
 // ─── Search sorting tests ───────────────────────────────────────────
 
-describe('POST /api/search — sorting', () => {
+describe('POST /api/search — async with SSE', () => {
   let app;
+  let broadcastCalls;
 
   function makeCandidate(id, overrides = {}) {
     return {
@@ -464,6 +466,7 @@ describe('POST /api/search — sorting', () => {
   };
 
   beforeEach(() => {
+    broadcastCalls = [];
     const fakeCollectors = {
       async collect() {
         return searchCandidates.map((c) => ({ ...c }));
@@ -477,45 +480,40 @@ describe('POST /api/search — sorting', () => {
     app = createApp({
       store: createFakeStore(),
       monitorService: { runTask: vi.fn() },
-      sseHub: { addClient() {} },
+      sseHub: { addClient() {}, broadcast(event, data) { broadcastCalls.push({ event, data }); } },
       collectors: fakeCollectors,
       aiService: fakeAiService,
     });
   });
 
-  it('sort=relevance (default) orders by relevant first then relevanceScore desc', async () => {
+  it('returns 202 immediately with searchId', async () => {
     const res = await request(app).post('/api/search').send({ query: 'test' });
-    expect(res.status).toBe(200);
-    const ids = res.body.results.map((r) => r.id);
-    // relevant: s1(80), s2(60) — then not relevant: s3(30)
-    expect(ids).toEqual(['s1', 's2', 's3']);
+    expect(res.status).toBe(202);
+    expect(res.body.searchId).toBeDefined();
+    expect(res.body.status).toBe('started');
   });
 
-  it('sort=newest orders by publishedAt descending', async () => {
-    const res = await request(app).post('/api/search').send({ query: 'test', sort: 'newest' });
-    expect(res.status).toBe(200);
-    const ids = res.body.results.map((r) => r.id);
-    // s2 (Mar24) > s3 (Mar21) > s1 (Mar18)
-    expect(ids).toEqual(['s2', 's3', 's1']);
-  });
+  it('broadcasts search-progress and search-result events via SSE', async () => {
+    const res = await request(app).post('/api/search').send({ query: 'test' });
+    const { searchId } = res.body;
 
-  it('sort=hot orders by computed hot score descending', async () => {
-    const res = await request(app).post('/api/search').send({ query: 'test', sort: 'hot' });
-    expect(res.status).toBe(200);
-    const ids = res.body.results.map((r) => r.id);
-    // s1: 100*3+20*5+10000*0.01+10*2 = 300+100+100+20 = 520
-    // s3: 50*3+5*5+2000*0.01+8*2 = 150+25+20+16 = 211
-    // s2: 0
-    expect(ids).toEqual(['s1', 's3', 's2']);
-  });
+    // Wait for async processing to complete
+    await new Promise((r) => setTimeout(r, 200));
 
-  it('sort=importance orders by importance tier then relevanceScore desc', async () => {
-    const res = await request(app).post('/api/search').send({ query: 'test', sort: 'importance' });
-    expect(res.status).toBe(200);
-    const ids = res.body.results.map((r) => r.id);
-    // urgent(0): s2(60)
-    // high(1):   s3(30)
-    // low(3):    s1(80)
-    expect(ids).toEqual(['s2', 's3', 's1']);
+    const progressEvents = broadcastCalls.filter((c) => c.event === 'search-progress' && c.data.searchId === searchId);
+    const resultEvents = broadcastCalls.filter((c) => c.event === 'search-result' && c.data.searchId === searchId);
+    const completeEvents = broadcastCalls.filter((c) => c.event === 'search-complete' && c.data.searchId === searchId);
+
+    expect(progressEvents.length).toBe(3); // 3 candidates evaluated
+    expect(resultEvents.length).toBe(3); // 3 result items
+    expect(completeEvents.length).toBe(1);
+    expect(completeEvents[0].data.status).toBe('success');
+    expect(completeEvents[0].data.total).toBe(3);
+
+    // Last progress event should show all evaluated
+    const lastProgress = progressEvents[progressEvents.length - 1].data;
+    expect(lastProgress.evaluatedCount).toBe(3);
+    expect(lastProgress.candidateCount).toBe(3);
+    expect(lastProgress.hotspotCount).toBe(2); // s1 and s2 are relevant
   });
 });

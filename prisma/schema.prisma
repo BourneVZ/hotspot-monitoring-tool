@@ -46,6 +46,7 @@ model Event {
   actionLevel   String?
   reason        String?
   tags          String  @default("[]") // JSON array
+  contentSnippet String? // Original content snippet from source
   publishedAt   String?
   detectedAt    String  @default("")
   // Engagement metrics for hot-score sorting

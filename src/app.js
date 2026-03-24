@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 
@@ -119,8 +120,16 @@ export function createApp({ store, monitorService, sseHub, collectors, aiService
 
   app.post('/api/tasks/:taskId/run', async (request, response, next) => {
     try {
-      const result = await monitorService.runTask(request.params.taskId, { manual: true });
-      response.json(result);
+      const task = await store.getTask(request.params.taskId);
+      if (!task) {
+        response.status(404).json({ error: 'Task not found.' });
+        return;
+      }
+      // Fire-and-forget: execute in background, results arrive via SSE
+      monitorService.runTask(request.params.taskId, { manual: true }).catch((err) => {
+        console.error(`[app] Background task run failed for ${task.id}: ${err.message}`);
+      });
+      response.status(202).json({ accepted: true, taskId: task.id, taskName: task.name });
     } catch (error) {
       next(error);
     }
@@ -129,76 +138,53 @@ export function createApp({ store, monitorService, sseHub, collectors, aiService
   app.post('/api/search', async (request, response, next) => {
     try {
       const payload = searchSchema.parse(request.body);
-      const pseudoTask = {
-        query: payload.query,
-        type: 'search',
-        description: '',
-        sources: payload.sources || searchSources,
-      };
-      const candidates = collectors ? await collectors.collect(pseudoTask) : [];
+      const searchId = crypto.randomUUID();
+      response.status(202).json({ searchId, status: 'started' });
 
-      if (aiService) {
-        await Promise.all(
-          candidates.map(async (candidate) => {
-            try {
-              candidate.evaluation = await aiService.evaluateCandidate(pseudoTask, candidate);
-            } catch {
-              candidate.evaluation = null;
-            }
-          }),
-        );
-      }
+      // Fire-and-forget async search with SSE progress
+      (async () => {
+        const pseudoTask = {
+          query: payload.query,
+          type: 'search',
+          description: '',
+          sources: payload.sources || searchSources,
+        };
+        const candidates = collectors ? await collectors.collect(pseudoTask) : [];
+        const candidateCount = candidates.length;
+        let evaluatedCount = 0;
+        let hotspotCount = 0;
 
-      // Sort: AI-evaluated relevant first, then by confidence descending
-      candidates.sort((a, b) => {
-        const aRel = a.evaluation?.relevant ? 1 : 0;
-        const bRel = b.evaluation?.relevant ? 1 : 0;
-        if (aRel !== bRel) return bRel - aRel;
-        return (b.evaluation?.relevanceScore || 0) - (a.evaluation?.relevanceScore || 0);
+        if (aiService && candidates.length) {
+          const AI_CONCURRENCY = 5;
+          const queue = candidates.slice();
+
+          await Promise.all(
+            Array.from({ length: Math.min(AI_CONCURRENCY, queue.length) }, async () => {
+              while (queue.length > 0) {
+                const candidate = queue.shift();
+                try {
+                  candidate.evaluation = await aiService.evaluateCandidate(pseudoTask, candidate);
+                } catch {
+                  candidate.evaluation = null;
+                }
+                evaluatedCount++;
+                if (candidate.evaluation?.relevant) hotspotCount++;
+
+                sseHub.broadcast('search-progress', { searchId, evaluatedCount, candidateCount, hotspotCount });
+                sseHub.broadcast('search-result', { searchId, item: candidate });
+              }
+            }),
+          );
+        } else {
+          for (const candidate of candidates) {
+            sseHub.broadcast('search-result', { searchId, item: candidate });
+          }
+        }
+
+        sseHub.broadcast('search-complete', { searchId, status: 'success', total: candidates.length });
+      })().catch((error) => {
+        sseHub.broadcast('search-complete', { searchId, status: 'failed', error: error.message });
       });
-
-      // Apply sort parameter if provided
-      const sortParam = request.body.sort || 'relevance';
-      if (sortParam === 'newest') {
-        candidates.sort((a, b) => {
-          const da = a.publishedAt || '';
-          const db = b.publishedAt || '';
-          return db.localeCompare(da);
-        });
-      } else if (sortParam === 'hot') {
-        candidates.sort((a, b) => {
-          const scoreA = (a.likeCount || 0) * 3 + (a.retweetCount || 0) * 5 + (a.viewCount || 0) * 0.01 + (a.commentCount || 0) * 2;
-          const scoreB = (b.likeCount || 0) * 3 + (b.retweetCount || 0) * 5 + (b.viewCount || 0) * 0.01 + (b.commentCount || 0) * 2;
-          return scoreB - scoreA;
-        });
-      } else if (sortParam === 'importance') {
-        const impOrder = { urgent: 0, high: 1, medium: 2, low: 3 };
-        candidates.sort((a, b) => {
-          const ia = impOrder[a.evaluation?.importance] ?? 2;
-          const ib = impOrder[b.evaluation?.importance] ?? 2;
-          if (ia !== ib) return ia - ib;
-          return (b.evaluation?.relevanceScore || 0) - (a.evaluation?.relevanceScore || 0);
-        });
-      }
-
-      // Apply filter parameters
-      let filtered = candidates;
-      const filterSource = request.body.filterSource;
-      const filterImportance = request.body.filterImportance;
-      if (filterSource) {
-        filtered = filtered.filter((c) => c.source === filterSource);
-      }
-      if (filterImportance) {
-        filtered = filtered.filter((c) => (c.evaluation?.importance || 'medium') === filterImportance);
-      }
-
-      // Pagination
-      const page = Number(request.body.page) || 1;
-      const pageSize = Math.min(Number(request.body.pageSize) || 20, 100);
-      const total = filtered.length;
-      const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
-
-      response.json({ query: payload.query, results: paginated, total, page, pageSize });
     } catch (error) {
       next(error);
     }

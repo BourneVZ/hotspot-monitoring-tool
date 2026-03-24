@@ -1,6 +1,6 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Activity, AlertTriangle, Bell, ChevronLeft, ChevronRight, Clock, Crosshair, Flame, LayoutDashboard, Play, Radar, RefreshCw, Search, Target, Trash2, Zap } from 'lucide-react';
+import { Activity, AlertTriangle, Bell, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Crosshair, Eye, FileText, Flame, LayoutDashboard, MessageSquare, Play, Radar, RefreshCw, Repeat2, Search, Sparkles, Target, ThumbsUp, Trash2, User, Waypoints, Zap } from 'lucide-react';
 import { CardSpotlight } from './components/ui/card-spotlight.jsx';
 import { HoverBorderGradient } from './components/ui/hover-border-gradient.jsx';
 import { Spotlight } from './components/ui/spotlight.jsx';
@@ -253,11 +253,46 @@ const importanceLabels = {
   low: '低',
 };
 
-function HotspotCard({ event, index, isHighlighted, registerRef }) {
+function normalizeSearchItem(item) {
+  const ev = item.evaluation || {};
+  return {
+    id: item.id || item.url || crypto.randomUUID(),
+    title: ev.headline || item.title,
+    summary: ev.summary || item.summary || item.contentSnippet || '',
+    reason: ev.reason || '',
+    contentSnippet: item.contentSnippet || '',
+    source: item.source,
+    sourceUrl: item.url,
+    sourceAuthor: item.sourceAuthor || '',
+    publishedAt: item.publishedAt,
+    detectedAt: item.detectedAt,
+    importance: ev.importance || 'medium',
+    confidence: ev.confidence || 0,
+    relevanceScore: ev.relevanceScore,
+    tags: ev.tags || [],
+    likeCount: item.likeCount || 0,
+    retweetCount: item.retweetCount || 0,
+    viewCount: item.viewCount || 0,
+    commentCount: item.commentCount || 0,
+  };
+}
+
+function HotspotCard({ event, index, isHighlighted, registerRef, reasonExpanded, onToggleReason }) {
+  const [summaryExpanded, setSummaryExpanded] = useState(true);
+  const [contentExpanded, setContentExpanded] = useState(false);
+  const summaryRef = useRef(null);
+  const [summaryOverflows, setSummaryOverflows] = useState(false);
+
+  useEffect(() => {
+    const el = summaryRef.current;
+    if (el) setSummaryOverflows(el.scrollHeight > el.clientHeight + 2);
+  }, [event.summary]);
+
   const impTone = importanceTones[event.importance] || 'slate';
   const impLabel = importanceLabels[event.importance] || event.importance;
   const hotScore = (event.likeCount || 0) * 3 + (event.retweetCount || 0) * 5 + (event.viewCount || 0) * 0.01 + (event.commentCount || 0) * 2;
   const formattedHotScore = hotScore >= 1000 ? `${(hotScore / 1000).toFixed(1).replace(/\.0$/, '')}k` : Math.round(hotScore);
+  const hasEngagement = (event.likeCount || 0) + (event.retweetCount || 0) + (event.viewCount || 0) + (event.commentCount || 0) > 0;
 
   return (
     <motion.article
@@ -274,12 +309,18 @@ function HotspotCard({ event, index, isHighlighted, registerRef }) {
           : 'border-white/10',
       )}
     >
+      {/* Row 1: metadata badges + source link */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 text-xs uppercase tracking-[0.18em] text-slate-500">
           {event.importance ? <StatusPill tone={impTone} icon={AlertTriangle}>{impLabel}</StatusPill> : null}
           <span>{sourceLabels[event.source] || event.source}</span>
-          <span>{formatDate(event.detectedAt)}</span>
-          {(event.tags || []).map((tag) => (
+          {event.sourceAuthor ? (
+            <span className="inline-flex items-center gap-1 normal-case tracking-normal">
+              <User className="h-3 w-3" />
+              {event.sourceAuthor}
+            </span>
+          ) : null}
+          {(event.tags || []).filter((tag) => !/^[高中低]相关$/.test(tag)).map((tag) => (
             <StatusPill key={tag} tone="slate">{tag}</StatusPill>
           ))}
         </div>
@@ -294,13 +335,127 @@ function HotspotCard({ event, index, isHighlighted, registerRef }) {
           </a>
         ) : null}
       </div>
+
+      {/* Row 2: publish time + crawl time */}
+      <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-slate-500">
+        {event.publishedAt ? (
+          <span className="inline-flex items-center gap-1.5">
+            <Clock className="h-3.5 w-3.5" />
+            发布 {formatDate(event.publishedAt)}
+          </span>
+        ) : null}
+        <span className="inline-flex items-center gap-1.5">
+          <Waypoints className="h-3.5 w-3.5" />
+          抓取 {formatDate(event.detectedAt)}
+        </span>
+      </div>
+
+      {/* Title */}
       <h3 className="mt-4 font-heading text-[1.45rem] leading-8 text-white">{event.title}</h3>
-      <p className="mt-3 text-sm leading-7 text-slate-300">{event.summary}</p>
-      <p className="mt-3 text-sm leading-7 text-slate-500">{event.reason}</p>
+
+      {/* AI Summary — labeled, collapsible if overflows */}
+      {event.summary ? (
+        <div className="mt-3">
+          <div className="flex items-start gap-2">
+            <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded border border-emerald-400/20 bg-emerald-400/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-emerald-300">
+              <Sparkles className="h-3 w-3" />
+              AI 摘要
+            </span>
+            <div className="min-w-0 flex-1">
+              <p
+                ref={summaryRef}
+                className={cn(
+                  'text-sm leading-7 text-slate-300 transition-all',
+                  !summaryExpanded && 'line-clamp-1',
+                )}
+              >
+                {event.summary}
+              </p>
+              {summaryOverflows ? (
+                <button
+                  type="button"
+                  onClick={() => setSummaryExpanded((v) => !v)}
+                  className="mt-1 inline-flex items-center gap-1 text-xs text-slate-500 transition hover:text-slate-300"
+                >
+                  {summaryExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                  {summaryExpanded ? '收起' : '展开'}
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* AI Reason — collapsible */}
+      {event.reason ? (
+        <div className="mt-2">
+          <button
+            type="button"
+            onClick={() => onToggleReason(event.id)}
+            className="inline-flex items-center gap-1 text-xs text-slate-500 transition hover:text-slate-300"
+          >
+            {reasonExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+            AI 分析理由
+          </button>
+          {reasonExpanded ? (
+            <div className="mt-2 border-l-2 border-white/15 pl-4 text-sm leading-7 text-slate-500 whitespace-pre-line">{event.reason}</div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Original content snippet — collapsible */}
+      {event.contentSnippet ? (
+        <div className="mt-2">
+          <button
+            type="button"
+            onClick={() => setContentExpanded((v) => !v)}
+            className="inline-flex items-center gap-1 text-xs text-slate-500 transition hover:text-slate-300"
+          >
+            {contentExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+            <FileText className="h-3 w-3" />
+            原始内容
+          </button>
+          {contentExpanded ? (
+            <div className="mt-2 border-l-2 border-white/15 pl-4 text-sm leading-7 text-slate-400 whitespace-pre-line">
+              {event.contentSnippet}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Metrics row */}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <StatusPill tone="sky" icon={Target}>可信度 {Math.round(event.confidence * 100)}%</StatusPill>
         {event.relevanceScore != null ? <StatusPill tone="cyan" icon={Crosshair}>相关性 {event.relevanceScore}</StatusPill> : null}
         {hotScore > 0 ? <StatusPill tone="emerald" icon={Zap}>{formattedHotScore}</StatusPill> : null}
+        {hasEngagement ? (
+          <>
+            {event.likeCount > 0 ? (
+              <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                <ThumbsUp className="h-3.5 w-3.5" />
+                {event.likeCount.toLocaleString()}
+              </span>
+            ) : null}
+            {event.retweetCount > 0 ? (
+              <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                <Repeat2 className="h-3.5 w-3.5" />
+                {event.retweetCount.toLocaleString()}
+              </span>
+            ) : null}
+            {event.viewCount > 0 ? (
+              <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                <Eye className="h-3.5 w-3.5" />
+                {event.viewCount.toLocaleString()}
+              </span>
+            ) : null}
+            {event.commentCount > 0 ? (
+              <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                <MessageSquare className="h-3.5 w-3.5" />
+                {event.commentCount.toLocaleString()}
+              </span>
+            ) : null}
+          </>
+        ) : null}
       </div>
     </motion.article>
   );
@@ -399,7 +554,7 @@ function NotificationCard({ item, index }) {
   );
 }
 
-function TaskCard({ task, index, onRun, onToggle, onDelete, isRunning = false }) {
+function TaskCard({ task, index, onRun, onToggle, onDelete, isRunning = false, progress }) {
   const tone = task.lastRunStatus === 'failed' ? 'rose' : task.enabled ? 'emerald' : 'slate';
 
   return (
@@ -460,6 +615,21 @@ function TaskCard({ task, index, onRun, onToggle, onDelete, isRunning = false })
         <span>轮询 {task.intervalMinutes} 分钟</span>
         <span>上次执行 {formatDate(task.lastRunAt)}</span>
       </div>
+
+      {progress && (
+        <div className="mt-3 rounded-xl border border-sky-400/10 bg-sky-400/5 px-4 py-3">
+          <div className="flex items-center justify-between text-xs text-sky-200">
+            <span>AI 评估中: {progress.evaluatedCount}/{progress.candidateCount}</span>
+            <span>命中 {progress.hotspotCount} 个热点</span>
+          </div>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
+            <div
+              className="h-full rounded-full bg-sky-400 transition-all duration-300"
+              style={{ width: `${progress.candidateCount ? Math.round((progress.evaluatedCount / progress.candidateCount) * 100) : 0}%` }}
+            />
+          </div>
+        </div>
+      )}
     </motion.article>
   );
 }
@@ -506,6 +676,7 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [scanAllPending, setScanAllPending] = useState(false);
   const [runningTaskIds, setRunningTaskIds] = useState([]);
+  const [taskProgress, setTaskProgress] = useState({});
   const [notificationCenterOpen, setNotificationCenterOpen] = useState(false);
   const [unreadNotificationIds, setUnreadNotificationIds] = useState([]);
   const [highlightedEventId, setHighlightedEventId] = useState(null);
@@ -517,8 +688,15 @@ function App() {
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchTotal, setSearchTotal] = useState(0);
   const [searchPage, setSearchPage] = useState(1);
+  const [searchProgress, setSearchProgress] = useState(null);
+  const searchIdRef = useRef(null);
   const notificationStateRef = useRef({ initialized: false, knownIds: new Set() });
   const hotspotRefs = useRef(new Map());
+
+  // ─── Reason expand/collapse state ───
+  const [expandedReasonIds, setExpandedReasonIds] = useState(new Set());
+  const [allReasonsExpanded, setAllReasonsExpanded] = useState(false);
+  const [searchExpandedReasonIds, setSearchExpandedReasonIds] = useState(new Set());
 
   // ─── Filter/sort state for radar (events) ───
   const defaultFilters = { source: '', importance: '', keyword: '', timeRange: '', sort: 'discovered' };
@@ -530,6 +708,53 @@ function App() {
 
   // ─── Filter/sort state for search ───
   const [searchFilters, setSearchFilters] = useState({ source: '', importance: '', sort: 'relevance' });
+
+  // ─── Client-side sort/filter/pagination for async search results ───
+  const filteredSearchResults = useMemo(() => {
+    let items = [...searchResults];
+
+    // Apply filter
+    if (searchFilters.source) {
+      items = items.filter((c) => c.source === searchFilters.source);
+    }
+    if (searchFilters.importance) {
+      items = items.filter((c) => {
+        const imp = c.evaluation?.importance || 'medium';
+        return imp === searchFilters.importance;
+      });
+    }
+
+    // Apply sort
+    const sortParam = searchFilters.sort || 'relevance';
+    if (sortParam === 'relevance') {
+      items.sort((a, b) => {
+        const aRel = a.evaluation?.relevant ? 1 : 0;
+        const bRel = b.evaluation?.relevant ? 1 : 0;
+        if (aRel !== bRel) return bRel - aRel;
+        return (b.evaluation?.relevanceScore || 0) - (a.evaluation?.relevanceScore || 0);
+      });
+    } else if (sortParam === 'newest') {
+      items.sort((a, b) => (b.publishedAt || '').localeCompare(a.publishedAt || ''));
+    } else if (sortParam === 'hot') {
+      const hs = (c) => (c.likeCount || 0) * 3 + (c.retweetCount || 0) * 5 + (c.viewCount || 0) * 0.01 + (c.commentCount || 0) * 2;
+      items.sort((a, b) => hs(b) - hs(a));
+    } else if (sortParam === 'importance') {
+      const impOrder = { urgent: 0, high: 1, medium: 2, low: 3 };
+      items.sort((a, b) => {
+        const ia = impOrder[a.evaluation?.importance] ?? 2;
+        const ib = impOrder[b.evaluation?.importance] ?? 2;
+        if (ia !== ib) return ia - ib;
+        return (b.evaluation?.relevanceScore || 0) - (a.evaluation?.relevanceScore || 0);
+      });
+    }
+
+    return items;
+  }, [searchResults, searchFilters]);
+
+  const paginatedSearchResults = useMemo(() => {
+    const pageSize = 20;
+    return filteredSearchResults.slice((searchPage - 1) * pageSize, searchPage * pageSize);
+  }, [filteredSearchResults, searchPage]);
 
   const acceptedToday = useMemo(() => {
     const today = new Date().toDateString();
@@ -585,7 +810,6 @@ function App() {
 
     stream.addEventListener('hotspot', async (message) => {
       const payload = JSON.parse(message.data);
-      pushToast('发现新热点', `${payload.taskName}: ${payload.event.title}`);
 
       if (window.Notification && Notification.permission === 'granted') {
         new Notification(`热点命中: ${payload.taskName}`, {
@@ -596,10 +820,42 @@ function App() {
       await refreshDashboard();
     });
 
+    stream.addEventListener('task-progress', (message) => {
+      const payload = JSON.parse(message.data);
+      setTaskProgress((prev) => ({ ...prev, [payload.taskId]: payload }));
+    });
+
     stream.addEventListener('task-run', async (message) => {
       const payload = JSON.parse(message.data);
-      pushToast(`任务${payload.status === 'success' ? '完成' : '失败'}`, payload.taskName || '监控任务');
+      if (payload.taskId) {
+        finishTaskRun([payload.taskId]);
+        setTaskProgress((prev) => { const next = { ...prev }; delete next[payload.taskId]; return next; });
+        setScanAllPending(false);
+      }
       await refreshDashboard();
+    });
+
+    stream.addEventListener('search-progress', (message) => {
+      const payload = JSON.parse(message.data);
+      if (payload.searchId === searchIdRef.current) {
+        setSearchProgress(payload);
+      }
+    });
+
+    stream.addEventListener('search-result', (message) => {
+      const payload = JSON.parse(message.data);
+      if (payload.searchId === searchIdRef.current) {
+        setSearchResults((prev) => [...prev, payload.item]);
+      }
+    });
+
+    stream.addEventListener('search-complete', (message) => {
+      const payload = JSON.parse(message.data);
+      if (payload.searchId === searchIdRef.current) {
+        setSearchLoading(false);
+        setSearchProgress(null);
+        setSearchTotal(payload.total || 0);
+      }
     });
 
     stream.onerror = () => {
@@ -614,32 +870,9 @@ function App() {
     fetchEvents(radarFilters, 1);
   }, [radarFilters, fetchEvents]);
 
-  // Re-search when search filters change (only if there's an active query)
+  // Search filter/sort changes reset page (client-side filtering)
   useEffect(() => {
-    if (!searchQuery.trim()) return;
-    const timer = setTimeout(() => {
-      setSearchLoading(true);
-      setSearchPage(1);
-      requestJson('/api/search', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query: searchQuery.trim(),
-          sort: searchFilters.sort || 'relevance',
-          filterSource: searchFilters.source || undefined,
-          filterImportance: searchFilters.importance || undefined,
-          page: 1,
-          pageSize: 20,
-        }),
-      })
-        .then((payload) => {
-          setSearchResults(payload.results || []);
-          setSearchTotal(payload.total || payload.results?.length || 0);
-        })
-        .catch((error) => pushToast('搜索失败', error.message))
-        .finally(() => setSearchLoading(false));
-    }, 200);
-    return () => clearTimeout(timer);
+    setSearchPage(1);
   }, [searchFilters]);
 
   useEffect(() => {
@@ -795,11 +1028,9 @@ function App() {
 
     try {
       await requestJson(`/api/tasks/${taskId}/run`, { method: 'POST' });
-      pushToast('扫描已启动', '任务已经立即执行，结果会自动刷新。');
-      await refreshDashboard();
+      pushToast('扫描已启动', '任务正在后台执行，完成后自动刷新。');
     } catch (error) {
       pushToast('执行失败', error.message);
-    } finally {
       finishTaskRun([taskId]);
     }
   }
@@ -825,17 +1056,17 @@ function App() {
       const failureCount = results.length - successCount;
 
       if (successCount) {
-        pushToast('扫描已启动', `${successCount} 个任务正在扫描，结果会自动回写到面板。`);
+        pushToast('扫描已启动', `${successCount} 个任务正在后台扫描，完成后自动刷新。`);
       }
 
       if (failureCount) {
         pushToast('部分任务未启动', `${failureCount} 个任务启动失败，请稍后重试。`);
+        // Only finish task runs that failed to start
+        const failedIds = taskIds.filter((_, i) => results[i].status === 'rejected');
+        finishTaskRun(failedIds);
       }
-
-      await refreshDashboard();
     } catch (error) {
       pushToast('执行失败', error.message);
-    } finally {
       finishTaskRun(taskIds);
       setScanAllPending(false);
     }
@@ -900,54 +1131,27 @@ function App() {
     if (!trimmed) return;
 
     setSearchLoading(true);
+    setSearchResults([]);
+    setSearchTotal(0);
     setSearchPage(1);
+    setSearchProgress(null);
+    setSearchExpandedReasonIds(new Set());
+
     try {
       const payload = await requestJson('/api/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query: trimmed,
-          sort: searchFilters.sort || 'relevance',
-          filterSource: searchFilters.source || undefined,
-          filterImportance: searchFilters.importance || undefined,
-          page: 1,
-          pageSize: 20,
-        }),
+        body: JSON.stringify({ query: trimmed }),
       });
-      setSearchResults(payload.results || []);
-      setSearchTotal(payload.total || payload.results?.length || 0);
+      searchIdRef.current = payload.searchId;
     } catch (error) {
       pushToast('搜索失败', error.message);
-    } finally {
       setSearchLoading(false);
     }
   }
 
-  async function goToSearchPage(nextPage) {
-    const trimmed = searchQuery.trim();
-    if (!trimmed) return;
-    setSearchLoading(true);
-    try {
-      const payload = await requestJson('/api/search', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query: trimmed,
-          sort: searchFilters.sort || 'relevance',
-          filterSource: searchFilters.source || undefined,
-          filterImportance: searchFilters.importance || undefined,
-          page: nextPage,
-          pageSize: 20,
-        }),
-      });
-      setSearchResults(payload.results || []);
-      setSearchPage(nextPage);
-      setSearchTotal(payload.total || 0);
-    } catch (error) {
-      pushToast('加载失败', error.message);
-    } finally {
-      setSearchLoading(false);
-    }
+  function goToSearchPage(nextPage) {
+    setSearchPage(nextPage);
   }
 
   function handleRadarFilterChange(key, value) {
@@ -961,6 +1165,33 @@ function App() {
 
   function handleRadarPageChange(newPage) {
     fetchEvents(radarFilters, newPage);
+  }
+
+  function toggleReasonExpanded(eventId) {
+    setExpandedReasonIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(eventId)) next.delete(eventId);
+      else next.add(eventId);
+      return next;
+    });
+  }
+
+  function toggleSearchReasonExpanded(eventId) {
+    setSearchExpandedReasonIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(eventId)) next.delete(eventId);
+      else next.add(eventId);
+      return next;
+    });
+  }
+
+  function toggleAllReasons() {
+    if (allReasonsExpanded) {
+      setExpandedReasonIds(new Set());
+    } else {
+      setExpandedReasonIds(new Set(radarEvents.map((e) => e.id)));
+    }
+    setAllReasonsExpanded((v) => !v);
   }
 
   function registerHotspotRef(eventId, node) {
@@ -1020,7 +1251,6 @@ function App() {
             <SectionHeader
               title="实时热点流"
               note="按时间查看最新命中，快速确认来源、可信度和后续跟进价值。"
-              action={<p className="text-sm text-slate-500">每 30 分钟自动更新</p>}
             />
 
             <div className="mb-5">
@@ -1047,6 +1277,8 @@ function App() {
                       index={index}
                       isHighlighted={highlightedEventId === event.id}
                       registerRef={registerHotspotRef}
+                      reasonExpanded={expandedReasonIds.has(event.id)}
+                      onToggleReason={toggleReasonExpanded}
                     />
                   ))}
                   <Pagination
@@ -1196,6 +1428,7 @@ function App() {
                   onToggle={toggleTask}
                   onDelete={deleteTask}
                   isRunning={runningTaskIds.includes(task.id)}
+                  progress={taskProgress[task.id]}
                 />
               ))
             ) : (
@@ -1234,83 +1467,57 @@ function App() {
               onFilterChange={handleSearchFilterChange}
             />
           </div>
+
+          {/* Search progress bar */}
+          {searchProgress && (
+            <div className="mt-4 rounded-xl border border-sky-400/10 bg-sky-400/5 px-4 py-3">
+              <div className="flex items-center justify-between text-xs text-sky-200">
+                <span>AI 评估中: {searchProgress.evaluatedCount}/{searchProgress.candidateCount}</span>
+                <span>相关 {searchProgress.hotspotCount} 条</span>
+              </div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full rounded-full bg-sky-400 transition-all duration-300"
+                  style={{ width: `${searchProgress.candidateCount ? Math.round((searchProgress.evaluatedCount / searchProgress.candidateCount) * 100) : 0}%` }}
+                />
+              </div>
+            </div>
+          )}
         </CardSpotlight>
 
         <div className="grid gap-4">
-          {searchLoading ? (
+          {searchLoading && !searchResults.length ? (
             <div className="flex items-center justify-center py-16">
               <RefreshCw className="h-6 w-6 animate-spin text-sky-300" />
               <span className="ml-3 text-sm text-slate-400">正在从多个来源获取并评估结果...</span>
             </div>
-          ) : searchResults.length ? (
-            searchResults.map((item, index) => {
-              const ev = item.evaluation || {};
-              const confidence = Math.round((ev.confidence || 0) * 100);
-              const relevantTone = ev.relevant ? 'emerald' : ev.authenticity === 'unclear' ? 'amber' : 'rose';
-              const relevantLabel = ev.relevant ? '相关' : ev.authenticity === 'unclear' ? '待确认' : '低相关';
-              const searchImpTone = importanceTones[ev.importance] || 'slate';
-              const searchImpLabel = importanceLabels[ev.importance] || '';
-
+          ) : paginatedSearchResults.length ? (
+            paginatedSearchResults.map((item, index) => {
+              const normalized = normalizeSearchItem(item);
               return (
-                <motion.article
-                  key={item.id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.22, delay: index * 0.02 }}
-                  className="rounded-[26px] border border-white/10 bg-white/[0.035] p-5"
-                >
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2 text-xs uppercase tracking-[0.18em] text-slate-500">
-                        <StatusPill tone={relevantTone}>{relevantLabel}</StatusPill>
-                        {searchImpLabel ? <StatusPill tone={searchImpTone} icon={AlertTriangle}>{searchImpLabel}</StatusPill> : null}
-                        <StatusPill tone="sky">{sourceLabels[item.source] || item.source}</StatusPill>
-                        {ev.relevanceScore != null ? <StatusPill tone="cyan" icon={Crosshair}>相关性 {ev.relevanceScore}</StatusPill> : null}
-                        {ev.confidence != null ? <StatusPill tone="slate" icon={Target}>可信度 {confidence}%</StatusPill> : null}
-                        <span>{formatDate(item.publishedAt || item.detectedAt)}</span>
-                      </div>
-                      <h3 className="mt-4 font-heading text-[1.45rem] leading-8 text-white">{ev.headline || item.title}</h3>
-                      <p className="mt-3 text-sm leading-7 text-slate-300">
-                        {ev.summary || item.summary || item.contentSnippet || '暂无摘要'}
-                      </p>
-                      {ev.reason ? (
-                        <p className="mt-3 text-sm leading-7 text-slate-500">{ev.reason}</p>
-                      ) : null}
-                      {ev.tags?.length ? (
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          {ev.authenticity ? <StatusPill tone="slate">{ev.authenticity}</StatusPill> : null}
-                          {ev.tags.slice(0, 4).map((tag) => (
-                            <StatusPill key={tag} tone="slate">{tag}</StatusPill>
-                          ))}
-                        </div>
-                      ) : null}
-                    </div>
-                    {item.url ? (
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="mt-2 inline-flex shrink-0 items-center rounded-full border border-white/10 bg-white/[0.04] px-5 py-2.5 text-sm text-slate-200 transition hover:border-white/20 hover:text-white"
-                      >
-                        查看
-                      </a>
-                    ) : null}
-                  </div>
-                </motion.article>
+                <HotspotCard
+                  key={normalized.id}
+                  event={normalized}
+                  index={index}
+                  isHighlighted={false}
+                  registerRef={() => {}}
+                  reasonExpanded={searchExpandedReasonIds.has(normalized.id)}
+                  onToggleReason={toggleSearchReasonExpanded}
+                />
               );
             })
-          ) : searchQuery.trim() ? (
+          ) : searchQuery.trim() && !searchLoading ? (
             <EmptyState title="没有搜索结果" description="尝试更换关键词，或扩大搜索范围。" />
-          ) : (
+          ) : !searchQuery.trim() ? (
             <EmptyState title="输入关键词开始搜索" description="搜索结果将从多个信息来源实时获取，并经过 AI 评估后展示。" />
-          )}
-          {searchResults.length ? (
+          ) : null}
+          {filteredSearchResults.length ? (
             <Pagination
               page={searchPage}
-              total={searchTotal}
+              total={filteredSearchResults.length}
               pageSize={20}
               onPageChange={goToSearchPage}
-              loading={searchLoading}
+              loading={false}
             />
           ) : null}
         </div>

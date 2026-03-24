@@ -1,3 +1,7 @@
+import { createLogger } from './logger.js';
+
+const log = createLogger('monitor');
+
 function normalizeText(value) {
   return value.toLowerCase().replace(/https?:\/\/\S+/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
@@ -62,31 +66,70 @@ export class MonitorService {
       throw new Error('Task not found.');
     }
 
+    log.info(`Task started: "${task.name}" [${task.id}]`, { query: task.query, sources: task.sources, manual: Boolean(options.manual) });
+
     const startedAt = new Date().toISOString();
     let candidates = [];
     let newEvents = [];
     let notifications = [];
 
     try {
+      const collectStart = Date.now();
       const rawCandidates = await this.collectors.collect(task);
+      log.info(`Sources collected ${rawCandidates.length} raw candidates in ${Date.now() - collectStart}ms`);
+
       // Stage 1: Basic filtering — dedup + freshness (wide net, before AI)
       candidates = dedupeCandidates(rawCandidates).filter((c) =>
         isWithinFreshnessWindow(c, this.config.freshnessDays),
       );
+      log.info(`After dedup + freshness filter: ${candidates.length} candidates`);
       const existingEvents = await this.store.getEventsForTask(task.id);
 
-      for (const candidate of candidates) {
-        const evaluation = await this.aiService.evaluateCandidate(task, candidate);
-        candidate.evaluation = evaluation;
+      // Broadcast scan progress: collection done, AI evaluation starting
+      this.notificationService.sseHub.broadcast('task-progress', {
+        taskId: task.id,
+        taskName: task.name,
+        phase: 'evaluating',
+        candidateCount: candidates.length,
+        evaluatedCount: 0,
+        hotspotCount: 0,
+      });
 
+      // Stage 2: Parallel AI evaluation with concurrency limit
+      const AI_CONCURRENCY = 5;
+      let evaluatedCount = 0;
+
+      const evaluateOne = async (candidate) => {
+        const evalStart = Date.now();
+        try {
+          const evaluation = await this.aiService.evaluateCandidate(task, candidate);
+          candidate.evaluation = evaluation;
+          log.debug(`AI eval [${++evaluatedCount}/${candidates.length}] ${(Date.now() - evalStart)}ms "${candidate.title?.slice(0, 60)}" → relevant=${evaluation.relevant}, confidence=${evaluation.confidence}`);
+        } catch (error) {
+          evaluatedCount++;
+          log.warn(`AI eval failed for "${candidate.title?.slice(0, 60)}": ${error.message}`);
+          candidate.evaluation = { relevant: false, confidence: 0, relevanceScore: 0 };
+        }
+
+        // Broadcast progress after every evaluation
+        this.notificationService.sseHub.broadcast('task-progress', {
+          taskId: task.id,
+          taskName: task.name,
+          phase: 'evaluating',
+          candidateCount: candidates.length,
+          evaluatedCount,
+          hotspotCount: newEvents.length,
+        });
+
+        // If candidate passed AI check, create event immediately
+        const evaluation = candidate.evaluation;
         if (!evaluation.relevant || evaluation.confidence < this.config.minAiConfidence) {
-          continue;
+          return;
         }
 
         const fingerprint = normalizeText(evaluation.headline || candidate.title).slice(0, 220);
-
         if (!isFresh(existingEvents, fingerprint, candidate.url)) {
-          continue;
+          return;
         }
 
         const event = {
@@ -106,6 +149,7 @@ export class MonitorService {
           actionLevel: evaluation.actionLevel || null,
           reason: evaluation.reason,
           tags: evaluation.tags,
+          contentSnippet: candidate.contentSnippet || null,
           publishedAt: candidate.publishedAt,
           detectedAt: new Date().toISOString(),
           likeCount: candidate.likeCount || 0,
@@ -116,12 +160,26 @@ export class MonitorService {
 
         existingEvents.push(event);
         newEvents.push(event);
-      }
+        log.info(`Hotspot found: "${event.title}" (confidence=${event.confidence}, source=${event.source})`);
 
-      for (const event of newEvents) {
-        const eventNotifications = await this.notificationService.sendHotspot(task, event);
-        notifications.push(...eventNotifications);
-      }
+        // Send notification immediately so frontend gets real-time updates
+        try {
+          const eventNotifications = await this.notificationService.sendHotspot(task, event);
+          notifications.push(...eventNotifications);
+        } catch (notifError) {
+          log.warn(`Notification failed for event "${event.title}": ${notifError.message}`);
+        }
+      };
+
+      // Run with concurrency limit
+      const queue = [...candidates];
+      const workers = Array.from({ length: Math.min(AI_CONCURRENCY, queue.length) }, async () => {
+        while (queue.length > 0) {
+          const candidate = queue.shift();
+          await evaluateOne(candidate);
+        }
+      });
+      await Promise.all(workers);
 
       const runSummary = {
         manual: Boolean(options.manual),
@@ -151,6 +209,8 @@ export class MonitorService {
         completedAt,
       });
 
+      log.info(`Task completed: "${task.name}" — ${newEvents.length} hotspots from ${candidates.length} candidates in ${Date.now() - new Date(startedAt).getTime()}ms`);
+
       return {
         task,
         candidates,
@@ -159,6 +219,8 @@ export class MonitorService {
         runSummary,
       };
     } catch (error) {
+      log.error(`Task failed: "${task.name}" — ${error.message}`, { stack: error.stack });
+
       const completedAt = new Date().toISOString();
       const runSummary = {
         manual: Boolean(options.manual),

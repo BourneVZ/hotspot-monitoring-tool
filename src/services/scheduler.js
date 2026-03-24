@@ -1,4 +1,7 @@
 import cron from 'node-cron';
+import { createLogger } from './logger.js';
+
+const log = createLogger('scheduler');
 
 function isDue(task, now) {
   if (!task.enabled) {
@@ -33,10 +36,13 @@ export class Scheduler {
         }
 
         this.runningTaskIds.add(task.id);
+        log.info(`Scheduling task "${task.name}" [${task.id}]`);
 
         this.monitorService
           .runTask(task)
-          .catch(() => {})
+          .catch((err) => {
+            log.error(`Scheduled task "${task.name}" failed: ${err.message}`);
+          })
           .finally(() => {
             this.runningTaskIds.delete(task.id);
           });

@@ -264,7 +264,6 @@ export class PrismaStore {
       // Bulk insert events
       if (events.length) {
         await tx.event.createMany({
-          skipDuplicates: true,
           data: events.map((e) => ({
             id: e.id,
             taskId: e.taskId,
@@ -282,6 +281,7 @@ export class PrismaStore {
             actionLevel: e.actionLevel || null,
             reason: e.reason || null,
             tags: JSON.stringify(e.tags || []),
+            contentSnippet: e.contentSnippet || null,
             publishedAt: e.publishedAt || null,
             detectedAt: e.detectedAt,
             likeCount: e.likeCount || 0,
