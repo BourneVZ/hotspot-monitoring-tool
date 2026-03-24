@@ -1,13 +1,140 @@
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Activity, AlertTriangle, Bell, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Crosshair, Eye, FileText, Flame, LayoutDashboard, MessageSquare, Play, Radar, RefreshCw, Repeat2, Search, Sparkles, Target, ThumbsUp, Trash2, User, Waypoints, Zap } from 'lucide-react';
-import { CardSpotlight } from './components/ui/card-spotlight.jsx';
-import { HoverBorderGradient } from './components/ui/hover-border-gradient.jsx';
-import { Spotlight } from './components/ui/spotlight.jsx';
-import { FilterSortBar } from './components/ui/filter-sort-bar.jsx';
-import { cn } from './lib/utils.js';
+import {
+  Activity, AlertTriangle, Bell, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
+  Clock, Crosshair, Eye, FileText, Flame, LayoutDashboard, MessageSquare, Play,
+  Radar, RefreshCw, Repeat2, Search, Sparkles, Target, ThumbsUp, Trash2, User,
+  Waypoints, Zap, type LucideIcon,
+} from 'lucide-react';
+import { CardSpotlight } from './components/ui/card-spotlight';
+import { HoverBorderGradient } from './components/ui/hover-border-gradient';
+import { Spotlight } from './components/ui/spotlight';
+import { FilterSortBar, type Filters } from './components/ui/filter-sort-bar';
+import { cn } from './lib/utils';
 
-const sourceLabels = {
+/* ────────────────────────────── Types ────────────────────────────── */
+
+interface TaskData {
+  id: string;
+  name: string;
+  type: string;
+  query: string;
+  description: string;
+  intervalMinutes: number;
+  webhookUrl: string;
+  sources: string[];
+  enabled: boolean;
+  lastRunStatus: string | null;
+  lastRunAt: string | null;
+}
+
+interface EventData {
+  id: string;
+  title: string;
+  summary: string;
+  reason: string;
+  contentSnippet: string;
+  source: string;
+  sourceUrl: string;
+  sourceAuthor: string;
+  publishedAt: string | null;
+  detectedAt: string;
+  importance: string;
+  confidence: number;
+  relevanceScore: number | null;
+  tags: string[];
+  likeCount: number;
+  retweetCount: number;
+  viewCount: number;
+  commentCount: number;
+}
+
+interface NotificationData {
+  id: string;
+  type: string;
+  status: string;
+  target: string;
+  createdAt: string;
+  payload: Record<string, unknown>;
+}
+
+interface DashboardStats {
+  activeTasks: number;
+  totalTasks: number;
+  totalEvents: number;
+  deliveredNotifications: number;
+  urgentEvents?: number;
+}
+
+interface Dashboard {
+  tasks: TaskData[];
+  events: EventData[];
+  candidates: unknown[];
+  notifications: NotificationData[];
+  stats: DashboardStats;
+}
+
+interface TaskForm {
+  name: string;
+  type: string;
+  query: string;
+  description: string;
+  intervalMinutes: string;
+  webhookUrl: string;
+  sources: string[];
+}
+
+interface ToastItem {
+  id: string;
+  title: string;
+  message: string;
+}
+
+interface TaskProgress {
+  taskId: string;
+  candidateCount: number;
+  evaluatedCount: number;
+  hotspotCount: number;
+}
+
+interface SearchProgress {
+  searchId: string;
+  candidateCount: number;
+  evaluatedCount: number;
+  hotspotCount: number;
+}
+
+interface SearchResultItem {
+  id?: string;
+  url?: string;
+  title: string;
+  summary?: string;
+  contentSnippet?: string;
+  source: string;
+  sourceAuthor?: string;
+  publishedAt?: string;
+  detectedAt?: string;
+  likeCount?: number;
+  retweetCount?: number;
+  viewCount?: number;
+  commentCount?: number;
+  evaluation?: {
+    relevant?: boolean;
+    headline?: string;
+    summary?: string;
+    reason?: string;
+    importance?: string;
+    confidence?: number;
+    relevanceScore?: number;
+    tags?: string[];
+  };
+}
+
+type ToneName = 'slate' | 'sky' | 'emerald' | 'amber' | 'rose' | 'cyan';
+
+/* ────────────────────────────── Constants ────────────────────────────── */
+
+const sourceLabels: Record<string, string> = {
   'google-news-rss': 'Google News RSS',
   'duckduckgo-search': '网页搜索',
   'twitterapi.io': 'X / Twitter',
@@ -55,7 +182,7 @@ const sourceCategories = [
 
 const defaultSources = sourceCategories.flatMap((cat) => cat.sources);
 
-const defaultForm = {
+const defaultForm: TaskForm = {
   name: '',
   type: 'keyword',
   query: '',
@@ -65,7 +192,7 @@ const defaultForm = {
   sources: defaultSources,
 };
 
-function createInitialDashboard() {
+function createInitialDashboard(): Dashboard {
   return {
     tasks: [],
     events: [],
@@ -80,7 +207,9 @@ function createInitialDashboard() {
   };
 }
 
-function formatDate(value) {
+/* ────────────────────────────── Helpers ────────────────────────────── */
+
+function formatDate(value: string | null | undefined): string {
   if (!value) {
     return '未执行';
   }
@@ -90,7 +219,7 @@ function formatDate(value) {
   });
 }
 
-async function requestJson(url, options) {
+async function requestJson<T = Record<string, unknown>>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, options);
   const payload = await response.json();
 
@@ -98,10 +227,12 @@ async function requestJson(url, options) {
     throw new Error(payload.error || '请求失败');
   }
 
-  return payload;
+  return payload as T;
 }
 
-function EmptyState({ title, description }) {
+/* ────────────────────────────── Sub-components ────────────────────────────── */
+
+function EmptyState({ title, description }: { title: string; description: string }) {
   return (
     <div className="rounded-[24px] border border-dashed border-white/12 bg-white/[0.025] px-5 py-6 text-sm text-slate-400">
       <p className="font-medium text-slate-200">{title}</p>
@@ -110,11 +241,19 @@ function EmptyState({ title, description }) {
   );
 }
 
-function Pagination({ page, total, pageSize, onPageChange, loading }) {
+interface PaginationProps {
+  page: number;
+  total: number;
+  pageSize: number;
+  onPageChange: (page: number) => void;
+  loading: boolean;
+}
+
+function Pagination({ page, total, pageSize, onPageChange, loading }: PaginationProps) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   if (totalPages <= 1) return null;
 
-  const pages = [];
+  const pages: (number | string)[] = [];
   const maxVisible = 5;
   let start = Math.max(1, page - Math.floor(maxVisible / 2));
   let end = start + maxVisible - 1;
@@ -150,7 +289,7 @@ function Pagination({ page, total, pageSize, onPageChange, loading }) {
             key={p}
             type="button"
             disabled={loading}
-            onClick={() => onPageChange(p)}
+            onClick={() => onPageChange(p as number)}
             className={cn(
               'inline-flex h-9 min-w-9 items-center justify-center rounded-full border px-2 text-sm transition',
               p === page
@@ -176,7 +315,7 @@ function Pagination({ page, total, pageSize, onPageChange, loading }) {
   );
 }
 
-function SectionHeader({ title, note, action }) {
+function SectionHeader({ title, note, action }: { title: string; note?: string; action?: ReactNode }) {
   return (
     <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
@@ -188,13 +327,14 @@ function SectionHeader({ title, note, action }) {
   );
 }
 
-function StatusPill({ children, tone = 'slate', icon: Icon }) {
-  const tones = {
+function StatusPill({ children, tone = 'slate', icon: Icon }: { children: ReactNode; tone?: ToneName; icon?: LucideIcon }) {
+  const tones: Record<ToneName, string> = {
     slate: 'border-white/10 bg-white/[0.04] text-slate-300',
     sky: 'border-sky-400/20 bg-sky-400/10 text-sky-200',
     emerald: 'border-emerald-400/20 bg-emerald-400/10 text-emerald-200',
     amber: 'border-amber-400/20 bg-amber-400/10 text-amber-200',
     rose: 'border-rose-400/20 bg-rose-400/10 text-rose-200',
+    cyan: 'border-sky-400/20 bg-sky-400/10 text-sky-200',
   };
 
   return (
@@ -205,14 +345,14 @@ function StatusPill({ children, tone = 'slate', icon: Icon }) {
   );
 }
 
-function resolveNotificationEventId(notification, events) {
+function resolveNotificationEventId(notification: NotificationData, events: EventData[]): string | null {
   const payload = notification.payload || {};
 
   if (payload.eventId && events.some((event) => event.id === payload.eventId)) {
-    return payload.eventId;
+    return payload.eventId as string;
   }
 
-  const title = payload.title || payload.eventTitle;
+  const title = (payload.title || payload.eventTitle) as string | undefined;
 
   if (!title) {
     return null;
@@ -222,7 +362,13 @@ function resolveNotificationEventId(notification, events) {
   return matchedEvent?.id || null;
 }
 
-function PageTab({ item, activeTab, onChange }) {
+interface TabItem {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+}
+
+function PageTab({ item, activeTab, onChange }: { item: TabItem; activeTab: string; onChange: (id: string) => void }) {
   const Icon = item.icon;
 
   return (
@@ -242,8 +388,8 @@ function PageTab({ item, activeTab, onChange }) {
   );
 }
 
-function MetricCard({ label, value, tone = 'sky', icon: Icon, valueClassName }) {
-  const toneStyles = {
+function MetricCard({ label, value, tone = 'sky', icon: Icon, valueClassName }: { label: string; value: number; tone?: string; icon?: LucideIcon; valueClassName?: string }) {
+  const toneStyles: Record<string, string> = {
     sky: 'from-sky-400/16 via-sky-400/3 to-transparent',
     cyan: 'from-cyan-400/16 via-cyan-400/3 to-transparent',
     rose: 'from-rose-400/16 via-rose-400/3 to-transparent',
@@ -262,21 +408,21 @@ function MetricCard({ label, value, tone = 'sky', icon: Icon, valueClassName }) 
   );
 }
 
-const importanceTones = {
+const importanceTones: Record<string, ToneName> = {
   urgent: 'rose',
   high: 'amber',
   medium: 'sky',
   low: 'slate',
 };
 
-const importanceLabels = {
+const importanceLabels: Record<string, string> = {
   urgent: '紧急',
   high: '高',
   medium: '中',
   low: '低',
 };
 
-function normalizeSearchItem(item) {
+function normalizeSearchItem(item: SearchResultItem): EventData {
   const ev = item.evaluation || {};
   return {
     id: item.id || item.url || crypto.randomUUID(),
@@ -285,13 +431,13 @@ function normalizeSearchItem(item) {
     reason: ev.reason || '',
     contentSnippet: item.contentSnippet || '',
     source: item.source,
-    sourceUrl: item.url,
+    sourceUrl: item.url || '',
     sourceAuthor: item.sourceAuthor || '',
-    publishedAt: item.publishedAt,
-    detectedAt: item.detectedAt,
+    publishedAt: item.publishedAt || null,
+    detectedAt: item.detectedAt || '',
     importance: ev.importance || 'medium',
     confidence: ev.confidence || 0,
-    relevanceScore: ev.relevanceScore,
+    relevanceScore: ev.relevanceScore ?? null,
     tags: ev.tags || [],
     likeCount: item.likeCount || 0,
     retweetCount: item.retweetCount || 0,
@@ -300,10 +446,19 @@ function normalizeSearchItem(item) {
   };
 }
 
-function HotspotCard({ event, index, isHighlighted, registerRef, reasonExpanded, onToggleReason }) {
+interface HotspotCardProps {
+  event: EventData;
+  index: number;
+  isHighlighted: boolean;
+  registerRef: (eventId: string, node: HTMLElement | null) => void;
+  reasonExpanded: boolean;
+  onToggleReason: (eventId: string) => void;
+}
+
+function HotspotCard({ event, index, isHighlighted, registerRef, reasonExpanded, onToggleReason }: HotspotCardProps) {
   const [summaryExpanded, setSummaryExpanded] = useState(true);
   const [contentExpanded, setContentExpanded] = useState(false);
-  const summaryRef = useRef(null);
+  const summaryRef = useRef<HTMLParagraphElement>(null);
   const [summaryOverflows, setSummaryOverflows] = useState(false);
 
   useEffect(() => {
@@ -311,7 +466,7 @@ function HotspotCard({ event, index, isHighlighted, registerRef, reasonExpanded,
     if (el) setSummaryOverflows(el.scrollHeight > el.clientHeight + 2);
   }, [event.summary]);
 
-  const impTone = importanceTones[event.importance] || 'slate';
+  const impTone: ToneName = importanceTones[event.importance] || 'slate';
   const impLabel = importanceLabels[event.importance] || event.importance;
   const hotScore = (event.likeCount || 0) * 3 + (event.retweetCount || 0) * 5 + (event.viewCount || 0) * 0.01 + (event.commentCount || 0) * 2;
   const formattedHotScore = hotScore >= 1000 ? `${(hotScore / 1000).toFixed(1).replace(/\.0$/, '')}k` : Math.round(hotScore);
@@ -320,7 +475,7 @@ function HotspotCard({ event, index, isHighlighted, registerRef, reasonExpanded,
   return (
     <motion.article
       key={event.id}
-      ref={(node) => registerRef(event.id, node)}
+      ref={(node: HTMLElement | null) => registerRef(event.id, node)}
       id={`hotspot-${event.id}`}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
@@ -484,7 +639,16 @@ function HotspotCard({ event, index, isHighlighted, registerRef, reasonExpanded,
   );
 }
 
-function NotificationCenter({ notifications, events, unreadCount, onSelectNotification, onClearAll, onClose }) {
+interface NotificationCenterProps {
+  notifications: NotificationData[];
+  events: EventData[];
+  unreadCount: number;
+  onSelectNotification: (notification: NotificationData, eventId: string) => void;
+  onClearAll: () => void;
+  onClose: () => void;
+}
+
+function NotificationCenter({ notifications, events, unreadCount, onSelectNotification, onClearAll, onClose }: NotificationCenterProps) {
   return (
     <>
       <button
@@ -515,22 +679,29 @@ function NotificationCenter({ notifications, events, unreadCount, onSelectNotifi
           {notifications.length ? (
             notifications.map((item) => {
               const linkedEventId = resolveNotificationEventId(item, events);
-              const Component = linkedEventId ? 'button' : 'div';
 
-              return (
-                <Component
+              return linkedEventId ? (
+                <button
                   key={item.id}
-                  type={linkedEventId ? 'button' : undefined}
-                  onClick={linkedEventId ? () => onSelectNotification(item, linkedEventId) : undefined}
+                  type="button"
+                  onClick={() => onSelectNotification(item, linkedEventId)}
                   className={cn(
                     'w-full rounded-[20px] border border-white/8 bg-white/[0.03] p-4 text-left transition',
-                    linkedEventId ? 'hover:border-sky-400/30 hover:bg-sky-400/[0.05]' : '',
+                    'hover:border-sky-400/30 hover:bg-sky-400/[0.05]',
                   )}
                 >
-                  <p className="text-sm font-medium text-white">{item.payload?.title || item.payload?.eventTitle || '最新通知'}</p>
+                  <p className="text-sm font-medium text-white">{(item.payload?.title || item.payload?.eventTitle || '最新通知') as string}</p>
                   <p className="mt-2 text-sm leading-6 text-slate-400">{formatDate(item.createdAt)}</p>
-                  {linkedEventId ? <p className="mt-2 text-xs tracking-[0.14em] text-sky-200">点击可定位到对应热点</p> : null}
-                </Component>
+                  <p className="mt-2 text-xs tracking-[0.14em] text-sky-200">点击可定位到对应热点</p>
+                </button>
+              ) : (
+                <div
+                  key={item.id}
+                  className="w-full rounded-[20px] border border-white/8 bg-white/[0.03] p-4 text-left transition"
+                >
+                  <p className="text-sm font-medium text-white">{(item.payload?.title || item.payload?.eventTitle || '最新通知') as string}</p>
+                  <p className="mt-2 text-sm leading-6 text-slate-400">{formatDate(item.createdAt)}</p>
+                </div>
               );
             })
           ) : (
@@ -552,33 +723,18 @@ function NotificationCenter({ notifications, events, unreadCount, onSelectNotifi
   );
 }
 
-function NotificationCard({ item, index }) {
-  return (
-    <motion.article
-      key={item.id}
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, delay: index * 0.02 }}
-      className="rounded-[24px] border border-white/10 bg-white/[0.035] p-5"
-    >
-      <div className="flex flex-wrap items-center gap-2 text-xs uppercase tracking-[0.18em] text-slate-500">
-        <span>{item.type}</span>
-        <span>{formatDate(item.createdAt)}</span>
-      </div>
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <h3 className="font-heading text-lg text-white">{item.status === 'delivered' ? '发送成功' : '发送失败'}</h3>
-        <StatusPill tone={item.status === 'delivered' ? 'emerald' : 'rose'}>{item.status}</StatusPill>
-      </div>
-      <p className="mt-3 break-all text-sm leading-7 text-slate-300">{item.target}</p>
-      <pre className="mt-4 overflow-x-auto rounded-2xl border border-white/10 bg-slate-950/70 p-4 font-mono text-xs leading-6 text-slate-400">
-        {JSON.stringify(item.payload, null, 2)}
-      </pre>
-    </motion.article>
-  );
+interface TaskCardProps {
+  task: TaskData;
+  index: number;
+  onRun: (taskId: string) => void;
+  onToggle: (task: TaskData) => void;
+  onDelete: (task: TaskData) => void;
+  isRunning?: boolean;
+  progress?: TaskProgress;
 }
 
-function TaskCard({ task, index, onRun, onToggle, onDelete, isRunning = false, progress }) {
-  const tone = task.lastRunStatus === 'failed' ? 'rose' : task.enabled ? 'emerald' : 'slate';
+function TaskCard({ task, index, onRun, onToggle, onDelete, isRunning = false, progress }: TaskCardProps) {
+  const tone: ToneName = task.lastRunStatus === 'failed' ? 'rose' : task.enabled ? 'emerald' : 'slate';
 
   return (
     <motion.article
@@ -657,7 +813,7 @@ function TaskCard({ task, index, onRun, onToggle, onDelete, isRunning = false, p
   );
 }
 
-function ToastStack({ items, onDismiss }) {
+function ToastStack({ items, onDismiss }: { items: ToastItem[]; onDismiss: (id: string) => void }) {
   return (
     <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex w-[min(24rem,calc(100vw-1.5rem))] flex-col gap-3">
       <AnimatePresence>
@@ -690,53 +846,54 @@ function ToastStack({ items, onDismiss }) {
   );
 }
 
+/* ────────────────────────────── Main App ────────────────────────────── */
+
 function App() {
-  const [dashboard, setDashboard] = useState(createInitialDashboard);
-  const [form, setForm] = useState(defaultForm);
+  const [dashboard, setDashboard] = useState<Dashboard>(createInitialDashboard);
+  const [form, setForm] = useState<TaskForm>(defaultForm);
   const [activeTab, setActiveTab] = useState('radar');
   const [streamStatus, setStreamStatus] = useState('连接中');
-  const [toasts, setToasts] = useState([]);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [scanAllPending, setScanAllPending] = useState(false);
-  const [runningTaskIds, setRunningTaskIds] = useState([]);
-  const [taskProgress, setTaskProgress] = useState({});
+  const [runningTaskIds, setRunningTaskIds] = useState<string[]>([]);
+  const [taskProgress, setTaskProgress] = useState<Record<string, TaskProgress>>({});
   const [notificationCenterOpen, setNotificationCenterOpen] = useState(false);
-  const [unreadNotificationIds, setUnreadNotificationIds] = useState([]);
-  const [highlightedEventId, setHighlightedEventId] = useState(null);
+  const [unreadNotificationIds, setUnreadNotificationIds] = useState<string[]>([]);
+  const [highlightedEventId, setHighlightedEventId] = useState<string | null>(null);
   const [notificationPermissionState, setNotificationPermissionState] = useState(
     typeof window !== 'undefined' && window.Notification ? Notification.permission : 'default',
   );
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState([]);
+  const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchTotal, setSearchTotal] = useState(0);
   const [searchPage, setSearchPage] = useState(1);
-  const [searchProgress, setSearchProgress] = useState(null);
-  const searchIdRef = useRef(null);
-  const notificationStateRef = useRef({ initialized: false, knownIds: new Set() });
-  const hotspotRefs = useRef(new Map());
+  const [searchProgress, setSearchProgress] = useState<SearchProgress | null>(null);
+  const searchIdRef = useRef<string | null>(null);
+  const notificationStateRef = useRef({ initialized: false, knownIds: new Set<string>() });
+  const hotspotRefs = useRef(new Map<string, HTMLElement>());
 
   // ─── Reason expand/collapse state ───
-  const [expandedReasonIds, setExpandedReasonIds] = useState(new Set());
+  const [expandedReasonIds, setExpandedReasonIds] = useState<Set<string>>(new Set());
   const [allReasonsExpanded, setAllReasonsExpanded] = useState(false);
-  const [searchExpandedReasonIds, setSearchExpandedReasonIds] = useState(new Set());
+  const [searchExpandedReasonIds, setSearchExpandedReasonIds] = useState<Set<string>>(new Set());
 
   // ─── Filter/sort state for radar (events) ───
-  const defaultFilters = { source: '', importance: '', keyword: '', timeRange: '', sort: 'discovered' };
-  const [radarFilters, setRadarFilters] = useState(defaultFilters);
-  const [radarEvents, setRadarEvents] = useState([]);
+  const defaultFilters: Filters = { source: '', importance: '', keyword: '', timeRange: '', sort: 'discovered' };
+  const [radarFilters, setRadarFilters] = useState<Filters>(defaultFilters);
+  const [radarEvents, setRadarEvents] = useState<EventData[]>([]);
   const [radarTotal, setRadarTotal] = useState(0);
   const [radarPage, setRadarPage] = useState(1);
   const [radarLoading, setRadarLoading] = useState(false);
 
   // ─── Filter/sort state for search ───
-  const [searchFilters, setSearchFilters] = useState({ source: '', importance: '', sort: 'relevance' });
+  const [searchFilters, setSearchFilters] = useState<Filters>({ source: '', importance: '', keyword: '', timeRange: '', sort: 'relevance' });
 
   // ─── Client-side sort/filter/pagination for async search results ───
   const filteredSearchResults = useMemo(() => {
     let items = [...searchResults];
 
-    // Apply filter
     if (searchFilters.source) {
       items = items.filter((c) => c.source === searchFilters.source);
     }
@@ -747,7 +904,6 @@ function App() {
       });
     }
 
-    // Apply sort
     const sortParam = searchFilters.sort || 'relevance';
     if (sortParam === 'relevance') {
       items.sort((a, b) => {
@@ -759,13 +915,13 @@ function App() {
     } else if (sortParam === 'newest') {
       items.sort((a, b) => (b.publishedAt || '').localeCompare(a.publishedAt || ''));
     } else if (sortParam === 'hot') {
-      const hs = (c) => (c.likeCount || 0) * 3 + (c.retweetCount || 0) * 5 + (c.viewCount || 0) * 0.01 + (c.commentCount || 0) * 2;
+      const hs = (c: SearchResultItem) => (c.likeCount || 0) * 3 + (c.retweetCount || 0) * 5 + (c.viewCount || 0) * 0.01 + (c.commentCount || 0) * 2;
       items.sort((a, b) => hs(b) - hs(a));
     } else if (sortParam === 'importance') {
-      const impOrder = { urgent: 0, high: 1, medium: 2, low: 3 };
+      const impOrder: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
       items.sort((a, b) => {
-        const ia = impOrder[a.evaluation?.importance] ?? 2;
-        const ib = impOrder[b.evaluation?.importance] ?? 2;
+        const ia = impOrder[a.evaluation?.importance ?? 'medium'] ?? 2;
+        const ib = impOrder[b.evaluation?.importance ?? 'medium'] ?? 2;
         if (ia !== ib) return ia - ib;
         return (b.evaluation?.relevanceScore || 0) - (a.evaluation?.relevanceScore || 0);
       });
@@ -786,14 +942,13 @@ function App() {
 
   const notificationCount = unreadNotificationIds.length;
 
-  // Keyword options derived from tasks
   const keywordOptions = useMemo(() =>
     dashboard.tasks.map((t) => ({ value: t.id, label: t.query || t.name })),
     [dashboard.tasks],
   );
 
   // ─── Fetch events with filter/sort/pagination ───
-  const fetchEvents = useCallback(async (filters, page = 1, append = false) => {
+  const fetchEvents = useCallback(async (filters: Filters, page = 1, append = false) => {
     setRadarLoading(true);
     try {
       const params = new URLSearchParams();
@@ -805,7 +960,7 @@ function App() {
       params.set('page', String(page));
       params.set('pageSize', '20');
 
-      const payload = await requestJson(`/api/events?${params.toString()}`);
+      const payload = await requestJson<{ events: EventData[]; total: number }>(`/api/events?${params.toString()}`);
       startTransition(() => {
         if (append) {
           setRadarEvents((prev) => [...prev, ...payload.events]);
@@ -815,8 +970,8 @@ function App() {
         setRadarTotal(payload.total);
         setRadarPage(page);
       });
-    } catch (error) {
-      pushToast('加载失败', error.message);
+    } catch (err) {
+      pushToast('加载失败', (err as Error).message);
     } finally {
       setRadarLoading(false);
     }
@@ -844,7 +999,7 @@ function App() {
     });
 
     stream.addEventListener('task-progress', (message) => {
-      const payload = JSON.parse(message.data);
+      const payload = JSON.parse(message.data) as TaskProgress;
       setTaskProgress((prev) => ({ ...prev, [payload.taskId]: payload }));
     });
 
@@ -859,7 +1014,7 @@ function App() {
     });
 
     stream.addEventListener('search-progress', (message) => {
-      const payload = JSON.parse(message.data);
+      const payload = JSON.parse(message.data) as SearchProgress;
       if (payload.searchId === searchIdRef.current) {
         setSearchProgress(payload);
       }
@@ -868,7 +1023,7 @@ function App() {
     stream.addEventListener('search-result', (message) => {
       const payload = JSON.parse(message.data);
       if (payload.searchId === searchIdRef.current) {
-        setSearchResults((prev) => [...prev, payload.item]);
+        setSearchResults((prev) => [...prev, payload.item as SearchResultItem]);
       }
     });
 
@@ -886,14 +1041,13 @@ function App() {
     };
 
     return () => stream.close();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Fetch filtered events whenever radar filters change
   useEffect(() => {
     fetchEvents(radarFilters, 1);
   }, [radarFilters, fetchEvents]);
 
-  // Search filter/sort changes reset page (client-side filtering)
   useEffect(() => {
     setSearchPage(1);
   }, [searchFilters]);
@@ -936,7 +1090,7 @@ function App() {
       return undefined;
     }
 
-    function handleKeyDown(event) {
+    function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setNotificationCenterOpen(false);
       }
@@ -966,19 +1120,19 @@ function App() {
     };
   }, [activeTab, highlightedEventId, dashboard.events]);
 
-  function pushToast(title, message) {
+  function pushToast(title: string, message: string) {
     setToasts((current) => [...current, { id: crypto.randomUUID(), title, message }]);
   }
 
-  function dismissToast(toastId) {
+  function dismissToast(toastId: string) {
     setToasts((current) => current.filter((toast) => toast.id !== toastId));
   }
 
-  function startTaskRun(taskIds) {
+  function startTaskRun(taskIds: string[]) {
     setRunningTaskIds((current) => Array.from(new Set([...current, ...taskIds])));
   }
 
-  function finishTaskRun(taskIds) {
+  function finishTaskRun(taskIds: string[]) {
     setRunningTaskIds((current) => current.filter((taskId) => !taskIds.includes(taskId)));
   }
 
@@ -986,27 +1140,26 @@ function App() {
     setLoading(true);
 
     try {
-      const payload = await requestJson('/api/dashboard');
+      const payload = await requestJson<Dashboard>('/api/dashboard');
       startTransition(() => {
         setDashboard(payload);
       });
-      // Also refresh filtered events
       await fetchEvents(radarFilters, 1);
-    } catch (error) {
-      pushToast('刷新失败', error.message);
+    } catch (err) {
+      pushToast('刷新失败', (err as Error).message);
     } finally {
       setLoading(false);
     }
   }
 
-  function updateForm(field, value) {
+  function updateForm(field: keyof TaskForm, value: string) {
     setForm((current) => ({
       ...current,
       [field]: value,
     }));
   }
 
-  function toggleSource(source) {
+  function toggleSource(source: string) {
     setForm((current) => {
       const exists = current.sources.includes(source);
       return {
@@ -1016,7 +1169,7 @@ function App() {
     });
   }
 
-  async function handleCreateTask(event) {
+  async function handleCreateTask(event: FormEvent) {
     event.preventDefault();
 
     if (form.sources.length < 2) {
@@ -1041,19 +1194,19 @@ function App() {
       setForm(defaultForm);
       pushToast('任务已创建', '新的监控任务已经加入调度队列。');
       await refreshDashboard();
-    } catch (error) {
-      pushToast('创建失败', error.message);
+    } catch (err) {
+      pushToast('创建失败', (err as Error).message);
     }
   }
 
-  async function runTask(taskId) {
+  async function runTask(taskId: string) {
     startTaskRun([taskId]);
 
     try {
       await requestJson(`/api/tasks/${taskId}/run`, { method: 'POST' });
       pushToast('扫描已启动', '任务正在后台执行，完成后自动刷新。');
-    } catch (error) {
-      pushToast('执行失败', error.message);
+    } catch (err) {
+      pushToast('执行失败', (err as Error).message);
       finishTaskRun([taskId]);
     }
   }
@@ -1084,18 +1237,17 @@ function App() {
 
       if (failureCount) {
         pushToast('部分任务未启动', `${failureCount} 个任务启动失败，请稍后重试。`);
-        // Only finish task runs that failed to start
         const failedIds = taskIds.filter((_, i) => results[i].status === 'rejected');
         finishTaskRun(failedIds);
       }
-    } catch (error) {
-      pushToast('执行失败', error.message);
+    } catch (err) {
+      pushToast('执行失败', (err as Error).message);
       finishTaskRun(taskIds);
       setScanAllPending(false);
     }
   }
 
-  async function toggleTask(task) {
+  async function toggleTask(task: TaskData) {
     try {
       await requestJson(`/api/tasks/${task.id}`, {
         method: 'PATCH',
@@ -1104,13 +1256,13 @@ function App() {
       });
 
       await refreshDashboard();
-    } catch (error) {
-      pushToast('更新失败', error.message);
+    } catch (err) {
+      pushToast('更新失败', (err as Error).message);
     }
   }
 
-  async function deleteTask(task) {
-    const confirmed = window.confirm(`确认删除任务“${task.name}”？关联热点、候选和通知记录会一起清理。`);
+  async function deleteTask(task: TaskData) {
+    const confirmed = window.confirm(`确认删除任务"${task.name}"？关联热点、候选和通知记录会一起清理。`);
 
     if (!confirmed) {
       return;
@@ -1120,8 +1272,8 @@ function App() {
       await requestJson(`/api/tasks/${task.id}`, { method: 'DELETE' });
       pushToast('任务已删除', '监控任务和关联记录已清理。');
       await refreshDashboard();
-    } catch (error) {
-      pushToast('删除失败', error.message);
+    } catch (err) {
+      pushToast('删除失败', (err as Error).message);
     }
   }
 
@@ -1148,7 +1300,7 @@ function App() {
     });
   }
 
-  async function handleSearch(event) {
+  async function handleSearch(event: FormEvent) {
     event.preventDefault();
     const trimmed = searchQuery.trim();
     if (!trimmed) return;
@@ -1161,36 +1313,36 @@ function App() {
     setSearchExpandedReasonIds(new Set());
 
     try {
-      const payload = await requestJson('/api/search', {
+      const payload = await requestJson<{ searchId: string }>('/api/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query: trimmed }),
       });
       searchIdRef.current = payload.searchId;
-    } catch (error) {
-      pushToast('搜索失败', error.message);
+    } catch (err) {
+      pushToast('搜索失败', (err as Error).message);
       setSearchLoading(false);
     }
   }
 
-  function goToSearchPage(nextPage) {
+  function goToSearchPage(nextPage: number) {
     setSearchPage(nextPage);
   }
 
-  function handleRadarFilterChange(key, value) {
+  function handleRadarFilterChange(key: string, value: string) {
     setRadarFilters((prev) => ({ ...prev, [key]: value }));
     setRadarPage(1);
   }
 
-  function handleSearchFilterChange(key, value) {
+  function handleSearchFilterChange(key: string, value: string) {
     setSearchFilters((prev) => ({ ...prev, [key]: value }));
   }
 
-  function handleRadarPageChange(newPage) {
+  function handleRadarPageChange(newPage: number) {
     fetchEvents(radarFilters, newPage);
   }
 
-  function toggleReasonExpanded(eventId) {
+  function toggleReasonExpanded(eventId: string) {
     setExpandedReasonIds((prev) => {
       const next = new Set(prev);
       if (next.has(eventId)) next.delete(eventId);
@@ -1199,7 +1351,7 @@ function App() {
     });
   }
 
-  function toggleSearchReasonExpanded(eventId) {
+  function toggleSearchReasonExpanded(eventId: string) {
     setSearchExpandedReasonIds((prev) => {
       const next = new Set(prev);
       if (next.has(eventId)) next.delete(eventId);
@@ -1217,7 +1369,7 @@ function App() {
     setAllReasonsExpanded((v) => !v);
   }
 
-  function registerHotspotRef(eventId, node) {
+  function registerHotspotRef(eventId: string, node: HTMLElement | null) {
     if (node) {
       hotspotRefs.current.set(eventId, node);
       return;
@@ -1226,7 +1378,7 @@ function App() {
     hotspotRefs.current.delete(eventId);
   }
 
-  function openNotificationTarget(notification, eventId) {
+  function openNotificationTarget(notification: NotificationData, eventId: string) {
     setUnreadNotificationIds((current) => current.filter((id) => id !== notification.id));
     setDashboard((prev) => ({
       ...prev,
@@ -1235,7 +1387,6 @@ function App() {
     setNotificationCenterOpen(false);
     setActiveTab('radar');
     setHighlightedEventId(eventId);
-    // Delete from backend (fire and forget)
     fetch(`/api/notifications/${notification.id}`, { method: 'DELETE' }).catch(() => {});
   }
 
@@ -1243,7 +1394,6 @@ function App() {
     setUnreadNotificationIds([]);
     setDashboard((prev) => ({ ...prev, notifications: [] }));
     setNotificationCenterOpen(false);
-    // Delete all from backend (fire and forget)
     fetch('/api/notifications', { method: 'DELETE' }).catch(() => {});
   }
 
@@ -1254,7 +1404,7 @@ function App() {
     { label: '监控词', value: dashboard.stats.activeTasks, tone: 'emerald', icon: Crosshair },
   ];
 
-  const tabs = [
+  const tabs: TabItem[] = [
     { id: 'radar', label: '热点雷达', icon: LayoutDashboard },
     { id: 'tasks', label: '监控词', icon: Radar },
     { id: 'search', label: '搜索', icon: Search },
@@ -1373,7 +1523,7 @@ function App() {
               <span>关键词 / 范围</span>
               <textarea
                 required
-                rows="3"
+                rows={3}
                 value={form.query}
                 onChange={(event) => updateForm('query', event.target.value)}
                 className="rounded-2xl border border-white/10 bg-slate-950/70 px-4 py-3 text-white outline-none transition focus:border-sky-400/50"
@@ -1384,7 +1534,7 @@ function App() {
             <label className="grid gap-2 text-sm text-slate-300">
               <span>说明</span>
               <textarea
-                rows="3"
+                rows={3}
                 value={form.description}
                 onChange={(event) => updateForm('description', event.target.value)}
                 className="rounded-2xl border border-white/10 bg-slate-950/70 px-4 py-3 text-white outline-none transition focus:border-sky-400/50"

@@ -59,25 +59,32 @@ HotPulse 当前采用“轻后端 + 监控服务 + React 前端工作台”的�
 - `src/services/sourceCollectors.js`：多源抓取
 - `src/services/aiService.js`：AI 审核
 - `src/services/notificationService.js`：通知发送与 SSE 广播
+- `src/services/queryExpansionService.js`：AI 驱动的查询扩展，为监控关键词生成同义词和多语言变体
 - `src/services/scheduler.js`：定时调度
 - `src/services/sseHub.js`：SSE 客户端管理
+- `src/services/logger.js`：日志服务
 
 ### 存储层
 
 - `src/store/prismaStore.js`：Prisma + SQLite 存储层，支持结构化查询、筛选排序和分页
+- `src/store/fileStore.js`：遗留的 JSON 文件存储层（已被 prismaStore 替换，保留作为备用）
 - `prisma/schema.prisma`：数据模型定义（Task、Event、Candidate、Notification）
 - `data/hotpulse.db`：SQLite 数据库文件（生产）
 
 ### 前端
 
 - `frontend/index.html`：前端入口模板
-- `frontend/src/App.jsx`：主页面逻辑（含热点雷达、监控词、搜索，集成筛选排序）
+- `frontend/tsconfig.json`：TypeScript 配置
+- `frontend/src/App.tsx`：主页面逻辑（含热点雷达、监控词、搜索，集成筛选排序）
+- `frontend/src/main.tsx`：React 入口
 - `frontend/src/app.css`：Tailwind v4 全局样式与主题定义
-- `frontend/src/components/ui/`：Aceternity 风格组件
-  - `filter-sort-bar.jsx`：筛选排序工具栏（可复用，含下拉菜单和排序标签）
-  - `card-spotlight.jsx`：聚光卡片
-  - `hover-border-gradient.jsx`：渐变边框按钮
-  - `spotlight.jsx`：背景聚光
+- `frontend/src/vite-env.d.ts`：Vite 环境类型声明
+- `frontend/src/lib/utils.ts`：通用工具函数
+- `frontend/src/components/ui/`：Aceternity 风格组件（TypeScript）
+  - `filter-sort-bar.tsx`：筛选排序工具栏（可复用，含下拉菜单和排序标签）
+  - `card-spotlight.tsx`：聚光卡片
+  - `hover-border-gradient.tsx`：渐变边框按钮
+  - `spotlight.tsx`：背景聚光
 - `public/`：Vite 构建产物，由 Express 直接托管
 
 ### 文档与技能
@@ -112,12 +119,13 @@ HotPulse 当前采用“轻后端 + 监控服务 + React 前端工作台”的�
 
 采集层会按照任务选择的来源并行抓取候选结果。
 
-当前来源包括：
+当前来源包括（共 21 个）：
 
-- `official-ai-news`
-- `google-news-rss`
-- `duckduckgo-search`
-- `twitterapi.io`
+- **通用搜索**：`google-news-rss`、`duckduckgo-search`、`brave-search`、`baidu`、`bing`、`sogou`
+- **社交媒体**：`twitterapi.io`、`reddit`、`bilibili`、`weixin`
+- **技术社区**：`hackernews`、`v2ex`、`juejin`、`oschina`、`github-trending`、`gitee`、`producthunt`
+- **财经资讯**：`eastmoney`、`36kr`、`wallstreetcn`
+- **官方 AI Newsroom**：`openai-newsroom`、`anthropic-newsroom`、`google-deepmind-news`
 
 采集结果会进行 URL 去重，并按查询相关性做基础排序。
 

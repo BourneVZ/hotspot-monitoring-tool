@@ -1,10 +1,15 @@
-import { useRef } from 'react';
-import { cn } from '../../lib/utils.js';
+import { useRef, type ReactNode, type PointerEvent } from 'react';
+import { cn } from '../../lib/utils';
 
-export function CardSpotlight({ className, children }) {
-  const ref = useRef(null);
+interface CardSpotlightProps {
+  className?: string;
+  children: ReactNode;
+}
 
-  function handlePointerMove(event) {
+export function CardSpotlight({ className, children }: CardSpotlightProps) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  function handlePointerMove(event: PointerEvent<HTMLDivElement>) {
     const element = ref.current;
 
     if (!element) {

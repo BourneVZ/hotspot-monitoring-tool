@@ -70,11 +70,12 @@
 
 - 系统必须从多个信息源聚合候选内容
 - 不能依赖单一来源做判断
-- 当前优先信息源包括：
-  - 官方 AI Newsroom 页面
-  - Google News RSS
-  - 网页搜索抓取
-  - X/Twitter（通过 `twitterapi.io`）
+- 当前已接入的信息源包括（共 21 个）：
+  - **通用搜索**：Google News RSS、DuckDuckGo 网页搜索、Brave Search、百度、Bing、搜狗
+  - **社交媒体**：X/Twitter（通过 `twitterapi.io`）、Reddit、B站、微信公众号
+  - **技术社区**：Hacker News、V2EX、掘金、开源中国、GitHub Trending、Gitee、Product Hunt
+  - **财经资讯**：东方财富、36氪、华尔街见闻
+  - **官方 AI Newsroom**：OpenAI Newsroom、Anthropic Newsroom、Google DeepMind News
 
 ### 3. AI 审核
 

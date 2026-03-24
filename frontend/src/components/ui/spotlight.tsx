@@ -1,6 +1,10 @@
-import { cn } from '../../lib/utils.js';
+import { cn } from '../../lib/utils';
 
-export function Spotlight({ className }) {
+interface SpotlightProps {
+  className?: string;
+}
+
+export function Spotlight({ className }: SpotlightProps) {
   return (
     <div
       aria-hidden="true"

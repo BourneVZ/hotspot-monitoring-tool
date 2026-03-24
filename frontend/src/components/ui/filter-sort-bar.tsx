@@ -1,8 +1,16 @@
-import { cn } from '../../lib/utils.js';
-import { AlertTriangle, ChevronDown, Clock, CalendarClock, Crosshair, Filter, Flame, ArrowUpDown, RotateCcw, Zap } from 'lucide-react';
+import { cn } from '../../lib/utils';
+import { AlertTriangle, ChevronDown, Clock, CalendarClock, Crosshair, Filter, ArrowUpDown, RotateCcw, Zap } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
+import type { LucideIcon } from 'lucide-react';
 
-const sourceOptions = [
+interface SelectOption {
+  value: string;
+  label: string;
+  tone?: string;
+  icon?: LucideIcon;
+}
+
+const sourceOptions: SelectOption[] = [
   { value: '', label: '全部来源' },
   { value: 'twitterapi.io', label: 'Twitter' },
   { value: 'bing', label: 'Bing' },
@@ -22,7 +30,7 @@ const sourceOptions = [
   { value: 'wallstreetcn', label: '华尔街见闻' },
 ];
 
-const importanceOptions = [
+const importanceOptions: SelectOption[] = [
   { value: '', label: '全部重要性' },
   { value: 'urgent', label: '紧急', tone: 'rose' },
   { value: 'high', label: '高', tone: 'amber' },
@@ -30,7 +38,7 @@ const importanceOptions = [
   { value: 'low', label: '低', tone: 'slate' },
 ];
 
-const timeRangeOptions = [
+const timeRangeOptions: SelectOption[] = [
   { value: '', label: '全部时间' },
   { value: '1h', label: '最近 1 小时' },
   { value: '6h', label: '最近 6 小时' },
@@ -38,7 +46,7 @@ const timeRangeOptions = [
   { value: '7d', label: '最近 7 天' },
 ];
 
-const sortOptions = [
+const sortOptions: SelectOption[] = [
   { value: 'discovered', label: '最新发现', icon: Clock },
   { value: 'newest', label: '最新发布', icon: CalendarClock },
   { value: 'importance', label: '重要程度', icon: AlertTriangle },
@@ -46,13 +54,20 @@ const sortOptions = [
   { value: 'hot', label: '热度综合', icon: Zap },
 ];
 
-function Dropdown({ value, options, onChange, icon: Icon }) {
+interface DropdownProps {
+  value: string;
+  options: SelectOption[];
+  onChange: (value: string) => void;
+  icon?: LucideIcon;
+}
+
+function Dropdown({ value, options, onChange, icon: Icon }: DropdownProps) {
   const [open, setOpen] = useState(false);
-  const ref = useRef(null);
+  const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    function handleClickOutside(e) {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    function handleClickOutside(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     }
     if (open) document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -100,7 +115,12 @@ function Dropdown({ value, options, onChange, icon: Icon }) {
   );
 }
 
-function SortTabs({ value, onChange }) {
+interface SortTabsProps {
+  value: string;
+  onChange: (value: string) => void;
+}
+
+function SortTabs({ value, onChange }: SortTabsProps) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {sortOptions.map((option) => {
@@ -126,15 +146,27 @@ function SortTabs({ value, onChange }) {
   );
 }
 
-/**
- * FilterSortBar — reusable filter + sort toolbar.
- *
- * @param {object}   filters       - { source, importance, keyword, timeRange, sort }
- * @param {function} onFilterChange - (key, value) => void
- * @param {Array}    keywordOptions - [{ value, label }] task-based keyword filter options
- * @param {boolean}  showKeyword    - show keyword filter (only on events page)
- */
-export function FilterSortBar({ filters, onFilterChange, keywordOptions = [], showKeyword = false }) {
+export interface Filters {
+  source: string;
+  importance: string;
+  keyword: string;
+  timeRange: string;
+  sort: string;
+}
+
+interface KeywordOption {
+  value: string;
+  label: string;
+}
+
+interface FilterSortBarProps {
+  filters: Filters;
+  onFilterChange: (key: string, value: string) => void;
+  keywordOptions?: KeywordOption[];
+  showKeyword?: boolean;
+}
+
+export function FilterSortBar({ filters, onFilterChange, keywordOptions = [], showKeyword = false }: FilterSortBarProps) {
   const activeFilterCount = [filters.source, filters.importance, filters.keyword, filters.timeRange].filter(Boolean).length;
   const hasActiveFilter = activeFilterCount > 0;
 

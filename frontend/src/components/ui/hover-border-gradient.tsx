@@ -1,15 +1,27 @@
 import { motion } from 'motion/react';
-import { cn } from '../../lib/utils.js';
+import { cn } from '../../lib/utils';
+import type { ElementType, ReactNode, ComponentPropsWithoutRef } from 'react';
 
-export function HoverBorderGradient({
-  as: Component = 'button',
+type HoverBorderGradientProps<T extends ElementType = 'button'> = ComponentPropsWithoutRef<T> & {
+  as?: T;
+  children: ReactNode;
+  containerClassName?: string;
+  className?: string;
+  duration?: number;
+  clockwise?: boolean;
+};
+
+export function HoverBorderGradient<T extends ElementType = 'button'>({
+  as,
   children,
   containerClassName,
   className,
   duration = 2.4,
   clockwise = true,
   ...props
-}) {
+}: HoverBorderGradientProps<T>) {
+  const Component = as || 'button';
+
   return (
     <Component
       className={cn('group relative inline-flex overflow-hidden rounded-full p-px', containerClassName)}
