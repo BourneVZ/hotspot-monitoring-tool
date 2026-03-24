@@ -20,8 +20,10 @@ function dedupeCandidates(candidates) {
   return output;
 }
 
-function isFresh(existingEvents, fingerprint) {
-  return !existingEvents.some((event) => event.fingerprint === fingerprint);
+function isFresh(existingEvents, fingerprint, sourceUrl) {
+  return !existingEvents.some((event) =>
+    event.fingerprint === fingerprint || (sourceUrl && event.sourceUrl === sourceUrl),
+  );
 }
 
 function isWithinFreshnessWindow(candidate, freshnessDays) {
@@ -81,9 +83,9 @@ export class MonitorService {
           continue;
         }
 
-        const fingerprint = normalizeText(`${task.id} ${evaluation.headline || candidate.title}`).slice(0, 220);
+        const fingerprint = normalizeText(evaluation.headline || candidate.title).slice(0, 220);
 
-        if (!isFresh(existingEvents, fingerprint)) {
+        if (!isFresh(existingEvents, fingerprint, candidate.url)) {
           continue;
         }
 
@@ -98,12 +100,18 @@ export class MonitorService {
           sourceUrl: candidate.url,
           sourceAuthor: candidate.author,
           confidence: evaluation.confidence,
+          relevanceScore: evaluation.relevanceScore || 0,
+          importance: evaluation.importance || 'medium',
           authenticity: evaluation.authenticity,
           actionLevel: evaluation.actionLevel || null,
           reason: evaluation.reason,
           tags: evaluation.tags,
           publishedAt: candidate.publishedAt,
           detectedAt: new Date().toISOString(),
+          likeCount: candidate.likeCount || 0,
+          retweetCount: candidate.retweetCount || 0,
+          viewCount: candidate.viewCount || 0,
+          commentCount: candidate.commentCount || 0,
         };
 
         existingEvents.push(event);

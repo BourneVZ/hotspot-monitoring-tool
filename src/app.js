@@ -11,6 +11,11 @@ const searchSources = ['google-news-rss', 'duckduckgo-search', 'brave-search', '
 const searchSchema = z.object({
   query: z.string().min(1).max(200),
   sources: z.array(z.enum(validSources)).min(1).optional(),
+  sort: z.enum(['relevance', 'newest', 'hot', 'importance', 'discovered']).optional(),
+  filterSource: z.string().optional(),
+  filterImportance: z.enum(['urgent', 'high', 'medium', 'low']).optional(),
+  page: z.number().int().min(1).optional(),
+  pageSize: z.number().int().min(1).max(100).optional(),
 });
 
 const taskSchema = z.object({
@@ -37,12 +42,14 @@ export function createApp({ store, monitorService, sseHub, collectors, aiService
   app.get('/api/dashboard', async (_request, response, next) => {
     try {
       const dashboard = await store.getDashboardData();
+      const eventCounts = await store.getEventCounts();
       response.json({
         ...dashboard,
         stats: {
           activeTasks: dashboard.tasks.filter((task) => task.enabled).length,
           totalTasks: dashboard.tasks.length,
-          totalEvents: dashboard.events.length,
+          totalEvents: eventCounts.total,
+          urgentEvents: eventCounts.urgent,
           deliveredNotifications: dashboard.notifications.filter((item) => item.status === 'delivered').length,
         },
       });
@@ -147,19 +154,69 @@ export function createApp({ store, monitorService, sseHub, collectors, aiService
         const aRel = a.evaluation?.relevant ? 1 : 0;
         const bRel = b.evaluation?.relevant ? 1 : 0;
         if (aRel !== bRel) return bRel - aRel;
-        return (b.evaluation?.confidence || 0) - (a.evaluation?.confidence || 0);
+        return (b.evaluation?.relevanceScore || 0) - (a.evaluation?.relevanceScore || 0);
       });
 
-      response.json({ query: payload.query, results: candidates });
+      // Apply sort parameter if provided
+      const sortParam = request.body.sort || 'relevance';
+      if (sortParam === 'newest') {
+        candidates.sort((a, b) => {
+          const da = a.publishedAt || '';
+          const db = b.publishedAt || '';
+          return db.localeCompare(da);
+        });
+      } else if (sortParam === 'hot') {
+        candidates.sort((a, b) => {
+          const scoreA = (a.likeCount || 0) * 3 + (a.retweetCount || 0) * 5 + (a.viewCount || 0) * 0.01 + (a.commentCount || 0) * 2;
+          const scoreB = (b.likeCount || 0) * 3 + (b.retweetCount || 0) * 5 + (b.viewCount || 0) * 0.01 + (b.commentCount || 0) * 2;
+          return scoreB - scoreA;
+        });
+      } else if (sortParam === 'importance') {
+        const impOrder = { urgent: 0, high: 1, medium: 2, low: 3 };
+        candidates.sort((a, b) => {
+          const ia = impOrder[a.evaluation?.importance] ?? 2;
+          const ib = impOrder[b.evaluation?.importance] ?? 2;
+          if (ia !== ib) return ia - ib;
+          return (b.evaluation?.relevanceScore || 0) - (a.evaluation?.relevanceScore || 0);
+        });
+      }
+
+      // Apply filter parameters
+      let filtered = candidates;
+      const filterSource = request.body.filterSource;
+      const filterImportance = request.body.filterImportance;
+      if (filterSource) {
+        filtered = filtered.filter((c) => c.source === filterSource);
+      }
+      if (filterImportance) {
+        filtered = filtered.filter((c) => (c.evaluation?.importance || 'medium') === filterImportance);
+      }
+
+      // Pagination
+      const page = Number(request.body.page) || 1;
+      const pageSize = Math.min(Number(request.body.pageSize) || 20, 100);
+      const total = filtered.length;
+      const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+      response.json({ query: payload.query, results: paginated, total, page, pageSize });
     } catch (error) {
       next(error);
     }
   });
 
-  app.get('/api/events', async (_request, response, next) => {
+  app.get('/api/events', async (request, response, next) => {
     try {
-      const dashboard = await store.getDashboardData();
-      response.json(dashboard.events);
+      const { source, importance, keyword, timeRange, sort, page, pageSize } = request.query;
+      const result = await store.queryEvents({
+        source: source || undefined,
+        importance: importance || undefined,
+        keyword: keyword || undefined,
+        timeRange: timeRange || undefined,
+        sort: sort || 'discovered',
+        page: page ? Number(page) : 1,
+        pageSize: pageSize ? Math.min(Number(pageSize), 100) : 20,
+      });
+      response.json(result);
     } catch (error) {
       next(error);
     }
@@ -169,6 +226,28 @@ export function createApp({ store, monitorService, sseHub, collectors, aiService
     try {
       const dashboard = await store.getDashboardData();
       response.json(dashboard.notifications);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.delete('/api/notifications/:notificationId', async (request, response, next) => {
+    try {
+      const deleted = await store.deleteNotification(request.params.notificationId);
+      if (!deleted) {
+        response.status(404).json({ error: 'Notification not found.' });
+        return;
+      }
+      response.json({ ok: true });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.delete('/api/notifications', async (_request, response, next) => {
+    try {
+      const count = await store.deleteAllNotifications();
+      response.json({ ok: true, deleted: count });
     } catch (error) {
       next(error);
     }

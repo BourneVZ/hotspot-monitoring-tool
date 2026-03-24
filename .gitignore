@@ -5,3 +5,7 @@ coverage/
 data/
 data/*.local.json
 nul
+*.db
+*.db-journal
+
+/src/generated/prisma

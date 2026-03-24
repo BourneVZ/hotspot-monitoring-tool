@@ -85,12 +85,17 @@
   - 纯评论型内容
   - 关键词堆砌
   - 弱相关结果
-- 系统应给出：
-  - 是否相关
-  - 置信度
-  - 真实性判断
-  - 原因说明
-  - 标签
+- AI 审核返回结构化 JSON，包含以下字段：
+  - `relevant`：布尔值，是否相关
+  - `confidence`：0-1 置信度
+  - `relevanceScore`：0-100 相关性评分，与监控关键词匹配度
+  - `importance`：重要性分级（urgent / high / medium / low）
+  - `authenticity`：真实性判断（confirmed / likely / unclear / fake_or_irrelevant）
+  - `actionLevel`：行动建议（priority_followup / watch / hold）
+  - `headline`：标题概括
+  - `summary`：简洁中文摘要
+  - `reason`：判定原因
+  - `tags`：标签数组
 
 ### 4. 通知能力
 
@@ -106,6 +111,23 @@
   - 热点命中结果
   - AI 审查候选
   - 通知记录
+
+### 6. 信息流筛选与排序
+
+- 实时热点流和搜索结果页均支持筛选与排序
+- 筛选维度：
+  - 信息来源（Twitter / Bing / HackerNews / 搜狗 / B 站等）
+  - 重要性（urgent / high / medium / low）
+  - 关键词（按监控任务过滤）
+  - 时间范围（最近 1 小时 / 6 小时 / 24 小时 / 7 天 / 全部）
+- 排序方式：
+  - 热度综合：综合点赞、转发、浏览量等指标
+  - 相关性：按 AI 相关性评分排序
+  - 最新发布：按帖子原始发布时间排序
+  - 最新发现：按系统抓取时间排序
+  - 重要程度：按 AI 判定的重要性排序
+- 支持分页，前端实现"加载更多"按钮
+- 切换筛选 / 排序条件时重置页码
 
 ## 六、前端体验需求
 
@@ -177,4 +199,4 @@
 - 增强去重、聚类与时间线组织能力
 - 引入趋势评分与热度变化曲线
 - 增加邮箱、飞书、Telegram、企微等通知通道
-- 用 SQLite 或 PostgreSQL 替代文件存储
+- 使用 PostgreSQL 替代 SQLite 以适应更大规模场景

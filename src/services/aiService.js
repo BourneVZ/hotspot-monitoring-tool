@@ -15,6 +15,25 @@ function normalizeAuthenticity(value) {
   return allowedValues.includes(value) ? value : 'unclear';
 }
 
+function normalizeImportance(value) {
+  const allowedValues = ['urgent', 'high', 'medium', 'low'];
+  return allowedValues.includes(value) ? value : 'medium';
+}
+
+function deriveImportance({ relevant, authenticity, confidence, relevanceScore }) {
+  if (!relevant || authenticity === 'fake_or_irrelevant') return 'low';
+  if (confidence >= 0.85 && relevanceScore >= 80) return 'urgent';
+  if (confidence >= 0.7 && relevanceScore >= 60) return 'high';
+  if (relevanceScore >= 40) return 'medium';
+  return 'low';
+}
+
+function clampRelevanceScore(value) {
+  const numericValue = Number(value);
+  if (Number.isNaN(numericValue)) return 0;
+  return Math.min(100, Math.max(0, Math.round(numericValue)));
+}
+
 function deriveActionLevel({ relevant, authenticity, confidence }) {
   if (relevant && confidence >= 0.72 && authenticity !== 'fake_or_irrelevant') {
     return 'priority_followup';
@@ -57,10 +76,14 @@ function fallbackEvaluation(task, candidate) {
   const matchedCount = keywordParts.filter((part) => text.includes(part)).length;
   const confidence = keywordParts.length === 0 ? 0.2 : Math.min(0.92, matchedCount / keywordParts.length + 0.2);
   const relevant = matchedCount > 0 || text.includes(query);
+  const relevanceScore = Math.round(confidence * 100);
+  const importance = deriveImportance({ relevant, authenticity: relevant ? 'likely' : 'fake_or_irrelevant', confidence, relevanceScore });
 
   return {
     relevant,
     confidence,
+    relevanceScore,
+    importance,
     authenticity: relevant ? 'likely' : 'fake_or_irrelevant',
     actionLevel: relevant ? 'watch' : 'hold',
     headline: candidate.title,
@@ -115,6 +138,8 @@ export class AiService {
         {
           relevant: true,
           confidence: 0.86,
+          relevanceScore: 82,
+          importance: 'high',
           authenticity: 'confirmed',
           actionLevel: 'priority_followup',
           headline: '候选标题，可保留原标题或给出简短中文概括',
@@ -126,9 +151,12 @@ export class AiService {
         2,
       ),
       '字段要求：',
+      '- relevant: 布尔值，是否与监控主题直接相关。',
+      '- confidence: 0 到 1 之间的小数，表示判断置信度。',
+      '- relevanceScore: 0 到 100 之间的整数，表示与监控关键词的匹配程度。0 表示完全不相关，100 表示高度相关。',
+      '- importance: 只能是 urgent、high、medium、low 之一。urgent 表示重大突发事件需要立即关注，high 表示高价值信号，medium 表示一般相关内容，low 表示价值较低。',
       '- authenticity 只能是 confirmed、likely、unclear、fake_or_irrelevant 之一。',
       '- actionLevel 只能是 priority_followup、watch、hold 之一。',
-      '- confidence 必须是 0 到 1 之间的小数。',
       isSearch ? `搜索关键词：${task.query}。` : `监控任务类型：${task.type}。`,
       isSearch ? '' : `监控主题：${task.query}。`,
       isSearch ? '' : `任务说明：${task.description || '无额外说明'}。`,
@@ -169,7 +197,9 @@ export class AiService {
       const parsed = JSON.parse(content);
       const relevant = Boolean(parsed.relevant);
       const confidence = clampConfidence(parsed.confidence);
+      const relevanceScore = clampRelevanceScore(parsed.relevanceScore ?? Math.round(confidence * 100));
       const authenticity = normalizeAuthenticity(parsed.authenticity);
+      const importance = normalizeImportance(parsed.importance) || deriveImportance({ relevant, authenticity, confidence, relevanceScore });
       const actionLevel = normalizeActionLevel(parsed.actionLevel, {
         relevant,
         authenticity,
@@ -179,6 +209,8 @@ export class AiService {
       return {
         relevant,
         confidence,
+        relevanceScore,
+        importance,
         authenticity,
         actionLevel,
         headline: parsed.headline || candidate.title,

@@ -11,12 +11,19 @@ function createFakeStore() {
   };
 
   return {
+    _state: state,
     async getDashboardData() {
       return {
         tasks: state.tasks,
         events: state.events,
         notifications: state.notifications,
         candidates: state.candidates,
+      };
+    },
+    async getEventCounts() {
+      return {
+        total: state.events.length,
+        urgent: state.events.filter((e) => e.importance === 'urgent').length,
       };
     },
     async listTasks() {
@@ -56,6 +63,50 @@ function createFakeStore() {
       state.candidates = state.candidates.filter((candidate) => candidate.taskId !== taskId);
       return deletedTask;
     },
+    async deleteNotification(notificationId) {
+      const index = state.notifications.findIndex((item) => item.id === notificationId);
+      if (index === -1) return null;
+      const [deleted] = state.notifications.splice(index, 1);
+      return deleted;
+    },
+    async queryEvents({ source, importance, keyword, timeRange, sort = 'discovered', page = 1, pageSize = 20 } = {}) {
+      let filtered = [...state.events];
+      if (source) filtered = filtered.filter((e) => e.source === source);
+      if (importance) filtered = filtered.filter((e) => e.importance === importance);
+      if (keyword) filtered = filtered.filter((e) => e.taskId === keyword);
+      if (timeRange && timeRange !== 'all') {
+        const map = { '1h': 1, '6h': 6, '24h': 24, '7d': 168 };
+        const hours = map[timeRange];
+        if (hours) {
+          const cutoff = new Date(Date.now() - hours * 3600000).toISOString();
+          filtered = filtered.filter((e) => e.detectedAt >= cutoff);
+        }
+      }
+      const importanceOrder = { urgent: 0, high: 1, medium: 2, low: 3 };
+      if (sort === 'discovered') {
+        filtered.sort((a, b) => (b.detectedAt || '').localeCompare(a.detectedAt || ''));
+      } else if (sort === 'newest') {
+        filtered.sort((a, b) => (b.publishedAt || '').localeCompare(a.publishedAt || ''));
+      } else if (sort === 'relevance') {
+        filtered.sort((a, b) => (b.relevanceScore || 0) - (a.relevanceScore || 0));
+      } else if (sort === 'hot') {
+        filtered.sort((a, b) => {
+          const scoreA = (a.likeCount || 0) * 3 + (a.retweetCount || 0) * 5 + (a.viewCount || 0) * 0.01 + (a.commentCount || 0) * 2;
+          const scoreB = (b.likeCount || 0) * 3 + (b.retweetCount || 0) * 5 + (b.viewCount || 0) * 0.01 + (b.commentCount || 0) * 2;
+          return scoreB - scoreA;
+        });
+      } else if (sort === 'importance') {
+        filtered.sort((a, b) => {
+          const ia = importanceOrder[a.importance] ?? 2;
+          const ib = importanceOrder[b.importance] ?? 2;
+          if (ia !== ib) return ia - ib;
+          return (b.relevanceScore || 0) - (a.relevanceScore || 0);
+        });
+      }
+      const total = filtered.length;
+      const skip = (page - 1) * pageSize;
+      return { events: filtered.slice(skip, skip + pageSize), total, page, pageSize };
+    },
   };
 }
 
@@ -79,7 +130,7 @@ describe('createApp', () => {
       monitorService,
       sseHub: { addClient() {} },
       collectors: { async collect() { return []; } },
-      aiService: { async evaluateCandidate() { return { relevant: false, confidence: 0.1, authenticity: 'unclear' }; } },
+      aiService: { async evaluateCandidate() { return { relevant: false, confidence: 0.1, relevanceScore: 10, importance: 'low', authenticity: 'unclear' }; } },
     });
   });
 
@@ -188,5 +239,283 @@ describe('createApp', () => {
       .send({ query: '' });
 
     expect(response.status).toBe(400);
+  });
+});
+
+// ─── Event sorting tests ────────────────────────────────────────────
+
+function seedEvents(store) {
+  const base = {
+    taskId: 'task-1',
+    fingerprint: '',
+    type: 'keyword',
+    source: 'bing',
+    sourceUrl: '',
+    sourceAuthor: '',
+    confidence: 0.9,
+    authenticity: 'confirmed',
+    actionLevel: null,
+    reason: '',
+    tags: '[]',
+  };
+
+  const events = [
+    {
+      ...base,
+      id: 'e1',
+      fingerprint: 'fp1',
+      title: 'Old low-heat urgent',
+      summary: '',
+      importance: 'urgent',
+      relevanceScore: 40,
+      detectedAt: '2026-03-20T10:00:00.000Z',
+      publishedAt: '2026-03-19T08:00:00.000Z',
+      likeCount: 5,
+      retweetCount: 1,
+      viewCount: 100,
+      commentCount: 2,
+    },
+    {
+      ...base,
+      id: 'e2',
+      fingerprint: 'fp2',
+      title: 'Newest high relevance',
+      summary: '',
+      importance: 'medium',
+      relevanceScore: 95,
+      detectedAt: '2026-03-24T12:00:00.000Z',
+      publishedAt: '2026-03-24T11:00:00.000Z',
+      likeCount: 10,
+      retweetCount: 2,
+      viewCount: 500,
+      commentCount: 3,
+    },
+    {
+      ...base,
+      id: 'e3',
+      fingerprint: 'fp3',
+      title: 'High importance mid-date',
+      summary: '',
+      importance: 'high',
+      relevanceScore: 70,
+      detectedAt: '2026-03-22T14:00:00.000Z',
+      publishedAt: '2026-03-22T10:00:00.000Z',
+      likeCount: 200,
+      retweetCount: 80,
+      viewCount: 50000,
+      commentCount: 40,
+    },
+    {
+      ...base,
+      id: 'e4',
+      fingerprint: 'fp4',
+      title: 'Low importance high relevance',
+      summary: '',
+      importance: 'low',
+      relevanceScore: 99,
+      detectedAt: '2026-03-23T09:00:00.000Z',
+      publishedAt: '2026-03-23T07:00:00.000Z',
+      likeCount: 0,
+      retweetCount: 0,
+      viewCount: 10,
+      commentCount: 0,
+    },
+    {
+      ...base,
+      id: 'e5',
+      fingerprint: 'fp5',
+      title: 'Medium importance low relevance',
+      summary: '',
+      importance: 'medium',
+      relevanceScore: 20,
+      detectedAt: '2026-03-21T16:00:00.000Z',
+      publishedAt: '2026-03-21T15:00:00.000Z',
+      likeCount: 50,
+      retweetCount: 10,
+      viewCount: 8000,
+      commentCount: 15,
+    },
+  ];
+
+  // Push directly into the store's internal state
+  for (const ev of events) {
+    store._state.events.push(ev);
+  }
+
+  return events;
+}
+
+describe('GET /api/events — sorting', () => {
+  let store;
+  let app;
+
+  beforeEach(() => {
+    store = createFakeStore();
+    app = createApp({
+      store,
+      monitorService: { runTask: vi.fn() },
+      sseHub: { addClient() {} },
+      collectors: null,
+      aiService: null,
+    });
+    seedEvents(store);
+  });
+
+  it('sort=discovered orders by detectedAt descending', async () => {
+    const res = await request(app).get('/api/events?sort=discovered');
+    expect(res.status).toBe(200);
+    const ids = res.body.events.map((e) => e.id);
+    // e2 (Mar24) > e4 (Mar23) > e3 (Mar22) > e5 (Mar21) > e1 (Mar20)
+    expect(ids).toEqual(['e2', 'e4', 'e3', 'e5', 'e1']);
+  });
+
+  it('sort=newest orders by publishedAt descending', async () => {
+    const res = await request(app).get('/api/events?sort=newest');
+    expect(res.status).toBe(200);
+    const ids = res.body.events.map((e) => e.id);
+    // e2 (Mar24 11:00) > e4 (Mar23 07:00) > e3 (Mar22 10:00) > e5 (Mar21 15:00) > e1 (Mar19 08:00)
+    expect(ids).toEqual(['e2', 'e4', 'e3', 'e5', 'e1']);
+  });
+
+  it('sort=relevance orders by relevanceScore descending', async () => {
+    const res = await request(app).get('/api/events?sort=relevance');
+    expect(res.status).toBe(200);
+    const ids = res.body.events.map((e) => e.id);
+    // e4 (99) > e2 (95) > e3 (70) > e1 (40) > e5 (20)
+    expect(ids).toEqual(['e4', 'e2', 'e3', 'e1', 'e5']);
+  });
+
+  it('sort=hot orders by computed hot score descending', async () => {
+    const res = await request(app).get('/api/events?sort=hot');
+    expect(res.status).toBe(200);
+    const ids = res.body.events.map((e) => e.id);
+    // hot scores:
+    //   e3: 200*3 + 80*5 + 50000*0.01 + 40*2 = 600+400+500+80 = 1580
+    //   e5: 50*3 + 10*5 + 8000*0.01 + 15*2 = 150+50+80+30 = 310
+    //   e2: 10*3 + 2*5 + 500*0.01 + 3*2 = 30+10+5+6 = 51
+    //   e1: 5*3 + 1*5 + 100*0.01 + 2*2 = 15+5+1+4 = 25
+    //   e4: 0+0+0.1+0 = 0.1
+    expect(ids).toEqual(['e3', 'e5', 'e2', 'e1', 'e4']);
+  });
+
+  it('sort=importance orders by importance tier then relevanceScore descending', async () => {
+    const res = await request(app).get('/api/events?sort=importance');
+    expect(res.status).toBe(200);
+    const ids = res.body.events.map((e) => e.id);
+    // urgent(0): e1(40)
+    // high(1):   e3(70)
+    // medium(2): e2(95) > e5(20)  — same importance, higher relevance first
+    // low(3):    e4(99)
+    expect(ids).toEqual(['e1', 'e3', 'e2', 'e5', 'e4']);
+  });
+
+  it('defaults to sort=discovered when no sort param', async () => {
+    const res = await request(app).get('/api/events');
+    expect(res.status).toBe(200);
+    const ids = res.body.events.map((e) => e.id);
+    expect(ids).toEqual(['e2', 'e4', 'e3', 'e5', 'e1']);
+  });
+
+  it('pagination works with sorting', async () => {
+    const res = await request(app).get('/api/events?sort=relevance&page=1&pageSize=2');
+    expect(res.status).toBe(200);
+    expect(res.body.events).toHaveLength(2);
+    expect(res.body.events.map((e) => e.id)).toEqual(['e4', 'e2']);
+    expect(res.body.total).toBe(5);
+
+    const res2 = await request(app).get('/api/events?sort=relevance&page=2&pageSize=2');
+    expect(res2.body.events.map((e) => e.id)).toEqual(['e3', 'e1']);
+  });
+});
+
+// ─── Search sorting tests ───────────────────────────────────────────
+
+describe('POST /api/search — sorting', () => {
+  let app;
+
+  function makeCandidate(id, overrides = {}) {
+    return {
+      id,
+      title: `Result ${id}`,
+      summary: '',
+      contentSnippet: '',
+      url: `https://example.com/${id}`,
+      source: overrides.source || 'bing',
+      author: '',
+      publishedAt: overrides.publishedAt || '2026-03-20T00:00:00.000Z',
+      detectedAt: '2026-03-24T00:00:00.000Z',
+      likeCount: overrides.likeCount || 0,
+      retweetCount: overrides.retweetCount || 0,
+      viewCount: overrides.viewCount || 0,
+      commentCount: overrides.commentCount || 0,
+    };
+  }
+
+  const searchCandidates = [
+    makeCandidate('s1', { publishedAt: '2026-03-18T00:00:00.000Z', likeCount: 100, retweetCount: 20, viewCount: 10000, commentCount: 10 }),
+    makeCandidate('s2', { publishedAt: '2026-03-24T00:00:00.000Z', likeCount: 0, retweetCount: 0, viewCount: 0, commentCount: 0 }),
+    makeCandidate('s3', { publishedAt: '2026-03-21T00:00:00.000Z', likeCount: 50, retweetCount: 5, viewCount: 2000, commentCount: 8 }),
+  ];
+
+  const evaluations = {
+    s1: { relevant: true, confidence: 0.9, relevanceScore: 80, importance: 'low', authenticity: 'confirmed' },
+    s2: { relevant: true, confidence: 0.7, relevanceScore: 60, importance: 'urgent', authenticity: 'likely' },
+    s3: { relevant: false, confidence: 0.3, relevanceScore: 30, importance: 'high', authenticity: 'unclear' },
+  };
+
+  beforeEach(() => {
+    const fakeCollectors = {
+      async collect() {
+        return searchCandidates.map((c) => ({ ...c }));
+      },
+    };
+    const fakeAiService = {
+      async evaluateCandidate(_task, candidate) {
+        return evaluations[candidate.id];
+      },
+    };
+    app = createApp({
+      store: createFakeStore(),
+      monitorService: { runTask: vi.fn() },
+      sseHub: { addClient() {} },
+      collectors: fakeCollectors,
+      aiService: fakeAiService,
+    });
+  });
+
+  it('sort=relevance (default) orders by relevant first then relevanceScore desc', async () => {
+    const res = await request(app).post('/api/search').send({ query: 'test' });
+    expect(res.status).toBe(200);
+    const ids = res.body.results.map((r) => r.id);
+    // relevant: s1(80), s2(60) — then not relevant: s3(30)
+    expect(ids).toEqual(['s1', 's2', 's3']);
+  });
+
+  it('sort=newest orders by publishedAt descending', async () => {
+    const res = await request(app).post('/api/search').send({ query: 'test', sort: 'newest' });
+    expect(res.status).toBe(200);
+    const ids = res.body.results.map((r) => r.id);
+    // s2 (Mar24) > s3 (Mar21) > s1 (Mar18)
+    expect(ids).toEqual(['s2', 's3', 's1']);
+  });
+
+  it('sort=hot orders by computed hot score descending', async () => {
+    const res = await request(app).post('/api/search').send({ query: 'test', sort: 'hot' });
+    expect(res.status).toBe(200);
+    const ids = res.body.results.map((r) => r.id);
+    // s1: 100*3+20*5+10000*0.01+10*2 = 300+100+100+20 = 520
+    // s3: 50*3+5*5+2000*0.01+8*2 = 150+25+20+16 = 211
+    // s2: 0
+    expect(ids).toEqual(['s1', 's3', 's2']);
+  });
+
+  it('sort=importance orders by importance tier then relevanceScore desc', async () => {
+    const res = await request(app).post('/api/search').send({ query: 'test', sort: 'importance' });
+    expect(res.status).toBe(200);
+    const ids = res.body.results.map((r) => r.id);
+    // urgent(0): s2(60)
+    // high(1):   s3(30)
+    // low(3):    s1(80)
+    expect(ids).toEqual(['s2', 's3', 's1']);
   });
 });

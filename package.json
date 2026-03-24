@@ -16,6 +16,7 @@
   "license": "ISC",
   "description": "Hotspot monitoring dashboard with multi-source discovery, AI verification, and live notifications.",
   "dependencies": {
+    "@prisma/client": "^6.19.2",
     "cheerio": "^1.2.0",
     "clsx": "^2.1.1",
     "dotenv": "^17.3.1",
@@ -24,6 +25,7 @@
     "motion": "^12.38.0",
     "node-cron": "^4.2.1",
     "openai": "^6.32.0",
+    "prisma": "^6.19.2",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "rss-parser": "^3.13.0",

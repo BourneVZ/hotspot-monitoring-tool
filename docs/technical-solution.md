@@ -6,10 +6,12 @@ HotPulse 当前采用“轻后端 + 监控服务 + React 前端工作台”的�
 
 本次技术升级的重点是：
 
-- 保留现有 Node.js + Express + 文件存储后端
+- 使用 Prisma + SQLite 替代文件型 JSON 存储，支持结构化查询和高效筛选排序
+- 增强 AI 审核返回结构，新增 `relevanceScore`（0-100相关性评分）和 `importance`（重要性分级）
+- 新增信息流筛选与排序功能，前后端协同实现
 - 新增 React + Vite + Tailwind CSS v4 前端工程层
 - 用 Aceternity UI 风格组件重构前端信息架构与视觉层次
-- 维持现有 API 协议不变，降低改造成本
+- 维持现有 API 协议兼容，新增筛选排序查询参数
 
 ## 二、系统架构
 
@@ -20,9 +22,9 @@ HotPulse 当前采用“轻后端 + 监控服务 + React 前端工作台”的�
 - React 19
 - Vite 8
 - Tailwind CSS v4
+- Prisma ORM + SQLite
 - motion
 - node-cron
-- 文件型 JSON 存储
 
 ### 2. 外部服务
 
@@ -62,15 +64,20 @@ HotPulse 当前采用“轻后端 + 监控服务 + React 前端工作台”的�
 
 ### 存储层
 
-- `src/store/fileStore.js`：文件型 JSON 存储
-- `data/app.json`：本地数据文件
+- `src/store/prismaStore.js`：Prisma + SQLite 存储层，支持结构化查询、筛选排序和分页
+- `prisma/schema.prisma`：数据模型定义（Task、Event、Candidate、Notification）
+- `data/hotpulse.db`：SQLite 数据库文件（生产）
 
 ### 前端
 
 - `frontend/index.html`：前端入口模板
-- `frontend/src/App.jsx`：主页面逻辑
+- `frontend/src/App.jsx`：主页面逻辑（含热点雷达、监控词、搜索，集成筛选排序）
 - `frontend/src/app.css`：Tailwind v4 全局样式与主题定义
 - `frontend/src/components/ui/`：Aceternity 风格组件
+  - `filter-sort-bar.jsx`：筛选排序工具栏（可复用，含下拉菜单和排序标签）
+  - `card-spotlight.jsx`：聚光卡片
+  - `hover-border-gradient.jsx`：渐变边框按钮
+  - `spotlight.jsx`：背景聚光
 - `public/`：Vite 构建产物，由 Express 直接托管
 
 ### 文档与技能
@@ -116,15 +123,41 @@ HotPulse 当前采用“轻后端 + 监控服务 + React 前端工作台”的�
 
 ### 4. AI 审核
 
-每条候选结果会进入 `AiService`，返回结构化字段：
+每条候选结果会进入 `AiService`，要求 AI 以结构化 JSON 返回，模板如下：
 
-- `relevant`
-- `confidence`
-- `authenticity`
-- `headline`
-- `summary`
-- `reason`
-- `tags`
+```json
+{
+  "relevant": true,
+  "confidence": 0.86,
+  "relevanceScore": 82,
+  "importance": "high",
+  "authenticity": "confirmed",
+  "actionLevel": "priority_followup",
+  "headline": "候选标题概括",
+  "summary": "两句话中文摘要",
+  "reason": "判定原因与可信度依据",
+  "tags": ["官方发布", "高相关"]
+}
+```
+
+AI 审核流程：
+
+```
+原始信息 → AI 分析 → 真实性判断 → 相关性评分(0-100) → 重要性分级(urgent/high/medium/low) → 摘要生成
+```
+
+字段说明：
+
+- `relevant`：布尔值，内容是否与监控主题直接相关
+- `confidence`：0-1 置信度小数
+- `relevanceScore`：0-100 整数，与监控关键词的匹配度评分
+- `importance`：重要性分级 — urgent（紧急突发）、high（高价值）、medium（一般相关）、low（低价值）
+- `authenticity`：真实性 — confirmed（已证实）、likely（可能真实）、unclear（不确定）、fake_or_irrelevant（虚假/不相关）
+- `actionLevel`：行动建议 — priority_followup（优先跟进）、watch（持续关注）、hold（暂缓）
+- `headline`：标题概括
+- `summary`：中文摘要
+- `reason`：AI 判定原因
+- `tags`：内容标签数组
 
 当 AI 服务不可用时，系统会退回到关键词匹配评分逻辑，保证流程不中断。
 
@@ -148,11 +181,24 @@ HotPulse 当前采用“轻后端 + 监控服务 + React 前端工作台”的�
 - `PATCH /api/tasks/:taskId`
 - `DELETE /api/tasks/:taskId`
 - `POST /api/tasks/:taskId/run`
-- `GET /api/events`
+- `GET /api/events?source=&importance=&keyword=&timeRange=&sort=&page=&pageSize=`
 - `GET /api/notifications`
+- `POST /api/search`（支持 sort / filterSource / filterImportance / page / pageSize）
 - `GET /api/stream`
 
-这轮前端重构没有修改 API 协议，因此前后端风险较低。
+事件查询参数说明：
+
+| 参数 | 说明 | 示例 |
+|------|------|------|
+| source | 按信息来源过滤 | `?source=twitterapi.io` |
+| importance | 按重要性过滤 | `?importance=urgent` |
+| keyword | 按监控任务 ID 过滤 | `?keyword=task-uuid` |
+| timeRange | 按时间范围过滤 | `?timeRange=24h`（1h/6h/24h/7d/all） |
+| sort | 排序方式 | `?sort=hot`（discovered/newest/hot/relevance/importance） |
+| page | 页码 | `?page=2` |
+| pageSize | 每页条数 | `?pageSize=20`（上限100） |
+
+这轮升级新增了筛选排序参数，但保持了原有 API 路径兼容性。
 
 ## 六、前端重构方案
 
@@ -252,10 +298,11 @@ HotPulse 当前采用“轻后端 + 监控服务 + React 前端工作台”的�
 
 ## 九、已知限制
 
-- 文件存储不适合并发和生产级规模
+- SQLite 单文件数据库适合单机 MVP，不适合高并发多实例场景
 - 某些官方站点没有稳定 RSS，只能抓取新闻页或博客页
 - 社交来源天生噪音更大，因此 AI 审核依赖度较高
 - 前端当前是单页工作台，不含复杂用户系统或权限体系
+- 热度综合排序和重要性排序目前在应用层计算，数据量极大时可能需要数据库层优化
 
 ## 十、后续技术方向
 
@@ -263,5 +310,5 @@ HotPulse 当前采用“轻后端 + 监控服务 + React 前端工作台”的�
 - 引入趋势时间线与分组展示
 - 增强 AI 审查的来源权重与可信度解释
 - 支持更多通知渠道
-- 使用 SQLite 或 PostgreSQL 替代文件存储
+- 使用 PostgreSQL 替代 SQLite 以适应更大规模场景
 - 将前端页面继续拆分为更可维护的组件和模块

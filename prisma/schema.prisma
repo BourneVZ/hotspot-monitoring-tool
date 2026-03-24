@@ -1,0 +1,109 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Task {
+  id               String   @id @default(uuid())
+  name             String
+  type             String   // keyword | discovery
+  query            String
+  description      String   @default("")
+  intervalMinutes  Int      @default(20)
+  webhookUrl       String   @default("")
+  enabled          Boolean  @default(true)
+  sources          String   // JSON array stored as string
+  lastRunAt        String?
+  lastRunStatus    String   @default("idle")
+  lastRunSummary   String?  // JSON string
+  lastErrorMessage String?
+  createdAt        String   @default("")
+  updatedAt        String   @default("")
+
+  events        Event[]
+  candidates    Candidate[]
+  notifications Notification[]
+}
+
+model Event {
+  id            String  @id @default(uuid())
+  taskId        String
+  fingerprint   String
+  type          String
+  title         String
+  summary       String?
+  source        String
+  sourceUrl     String?
+  sourceAuthor  String?
+  confidence    Float   @default(0)
+  relevanceScore Int    @default(0)    // 0-100 AI relevance score
+  importance    String  @default("medium") // urgent|high|medium|low
+  authenticity  String  @default("unclear")
+  actionLevel   String?
+  reason        String?
+  tags          String  @default("[]") // JSON array
+  publishedAt   String?
+  detectedAt    String  @default("")
+  // Engagement metrics for hot-score sorting
+  likeCount     Int     @default(0)
+  retweetCount  Int     @default(0)
+  viewCount     Int     @default(0)
+  commentCount  Int     @default(0)
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([fingerprint])
+  @@index([taskId])
+  @@index([detectedAt])
+  @@index([importance])
+  @@index([source])
+  @@index([relevanceScore])
+}
+
+model Candidate {
+  id              String  @id @default(uuid())
+  taskId          String
+  title           String
+  summary         String?
+  contentSnippet  String?
+  url             String?
+  source          String
+  author          String?
+  publishedAt     String?
+  detectedAt      String  @default("")
+  // Raw engagement from source
+  likeCount       Int     @default(0)
+  retweetCount    Int     @default(0)
+  viewCount       Int     @default(0)
+  commentCount    Int     @default(0)
+  followerCount   Int     @default(0)
+  isVerified      Boolean @default(false)
+  // AI evaluation result (JSON string)
+  evaluation      String? // JSON string of evaluation result
+  relevanceScore  Int     @default(0)
+  importance      String  @default("medium")
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@index([detectedAt])
+}
+
+model Notification {
+  id        String @id @default(uuid())
+  taskId    String
+  type      String // browser-stream | webhook
+  status    String // delivered | failed
+  target    String
+  payload   String @default("{}") // JSON string
+  createdAt String @default("")
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@index([createdAt])
+}

@@ -8,10 +8,10 @@ import { NotificationService } from './services/notificationService.js';
 import { Scheduler } from './services/scheduler.js';
 import { createSourceCollectors } from './services/sourceCollectors.js';
 import { SseHub } from './services/sseHub.js';
-import { FileStore } from './store/fileStore.js';
+import { PrismaStore } from './store/prismaStore.js';
 
 const config = loadConfig();
-const store = new FileStore(config.dataFile);
+const store = new PrismaStore();
 await store.init();
 
 const sseHub = new SseHub();
@@ -37,7 +37,8 @@ scheduler.start();
 
 const shutdown = () => {
   scheduler.stop();
-  server.close(() => {
+  server.close(async () => {
+    await store.disconnect();
     process.exit(0);
   });
 };

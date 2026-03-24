@@ -24,6 +24,10 @@ describe('AiService', () => {
 
     expect(result.actionLevel).toBe('watch');
     expect(result.reason).toContain('规则补充判断');
+    expect(typeof result.relevanceScore).toBe('number');
+    expect(result.relevanceScore).toBeGreaterThanOrEqual(0);
+    expect(result.relevanceScore).toBeLessThanOrEqual(100);
+    expect(['urgent', 'high', 'medium', 'low']).toContain(result.importance);
   });
 
   it('normalizes structured AI JSON responses', async () => {
@@ -43,6 +47,8 @@ describe('AiService', () => {
                   content: JSON.stringify({
                     relevant: true,
                     confidence: 1.5,
+                    relevanceScore: 92,
+                    importance: 'high',
                     authenticity: 'likely',
                     summary: '这是中文摘要。',
                     reason: '这是中文原因。',
@@ -71,6 +77,8 @@ describe('AiService', () => {
 
     expect(result.confidence).toBe(1);
     expect(result.actionLevel).toBe('priority_followup');
+    expect(result.relevanceScore).toBe(92);
+    expect(result.importance).toBe('high');
     expect(result.summary).toBe('这是中文摘要。');
     expect(result.reason).toBe('这是中文原因。');
   });
