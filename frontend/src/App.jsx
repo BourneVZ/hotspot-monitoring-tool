@@ -25,12 +25,35 @@ const sourceLabels = {
   'github-trending': 'GitHub Trending',
   'v2ex': 'V2EX',
   'wallstreetcn': '华尔街见闻',
+  'juejin': '掘金',
+  'gitee': 'Gitee',
+  'oschina': '开源中国',
+  'producthunt': 'Product Hunt',
   'openai-newsroom': 'OpenAI Newsroom',
   'anthropic-newsroom': 'Anthropic Newsroom',
   'google-deepmind-news': 'Google DeepMind News',
 };
 
-const defaultSources = ['google-news-rss', 'duckduckgo-search', 'twitterapi.io', 'brave-search', 'hackernews', 'reddit', 'bilibili', 'baidu', 'bing', 'weixin', 'sogou', 'eastmoney', '36kr', 'github-trending', 'v2ex', 'wallstreetcn'];
+const sourceCategories = [
+  {
+    label: '通用搜索',
+    sources: ['google-news-rss', 'duckduckgo-search', 'brave-search', 'baidu', 'bing', 'sogou'],
+  },
+  {
+    label: '社交媒体',
+    sources: ['twitterapi.io', 'reddit', 'bilibili', 'weixin'],
+  },
+  {
+    label: '技术社区',
+    sources: ['hackernews', 'v2ex', 'juejin', 'oschina', 'github-trending', 'gitee', 'producthunt'],
+  },
+  {
+    label: '财经资讯',
+    sources: ['eastmoney', '36kr', 'wallstreetcn'],
+  },
+];
+
+const defaultSources = sourceCategories.flatMap((cat) => cat.sources);
 
 const defaultForm = {
   name: '',
@@ -1382,25 +1405,32 @@ function App() {
 
             <div className="grid gap-3">
               <span className="text-sm text-slate-300">数据源</span>
-              <div className="flex flex-wrap gap-3">
-                {defaultSources.map((source) => {
-                  const checked = form.sources.includes(source);
-                  return (
-                    <button
-                      key={source}
-                      type="button"
-                      onClick={() => toggleSource(source)}
-                      className={cn(
-                        'rounded-full border px-4 py-2 text-sm transition',
-                        checked
-                          ? 'border-sky-400/30 bg-sky-400/10 text-sky-100'
-                          : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-white/20 hover:text-white',
-                      )}
-                    >
-                      {sourceLabels[source]}
-                    </button>
-                  );
-                })}
+              <div className="grid gap-4">
+                {sourceCategories.map((category) => (
+                  <div key={category.label} className="grid gap-2">
+                    <span className="text-xs font-medium tracking-wide text-slate-500">{category.label}</span>
+                    <div className="flex flex-wrap gap-2">
+                      {category.sources.map((source) => {
+                        const checked = form.sources.includes(source);
+                        return (
+                          <button
+                            key={source}
+                            type="button"
+                            onClick={() => toggleSource(source)}
+                            className={cn(
+                              'rounded-full border px-4 py-2 text-sm transition',
+                              checked
+                                ? 'border-sky-400/30 bg-sky-400/10 text-sky-100'
+                                : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-white/20 hover:text-white',
+                            )}
+                          >
+                            {sourceLabels[source]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 

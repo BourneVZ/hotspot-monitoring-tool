@@ -3,11 +3,11 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 
-const validSources = ['google-news-rss', 'duckduckgo-search', 'twitterapi.io', 'official-ai-news', 'brave-search', 'hackernews', 'reddit', 'bilibili', 'baidu', 'bing', 'weixin', 'sogou', 'eastmoney', '36kr', 'github-trending', 'v2ex', 'wallstreetcn'];
+const validSources = ['google-news-rss', 'duckduckgo-search', 'twitterapi.io', 'official-ai-news', 'brave-search', 'hackernews', 'reddit', 'bilibili', 'baidu', 'bing', 'weixin', 'sogou', 'eastmoney', '36kr', 'github-trending', 'v2ex', 'wallstreetcn', 'juejin', 'gitee', 'oschina', 'producthunt'];
 
 // Sources that perform actual query-based search (exclude official-ai-news which scrapes
 // fixed AI company pages, and twitterapi.io which injects vendor-specific terms)
-const searchSources = ['google-news-rss', 'duckduckgo-search', 'brave-search', 'hackernews', 'reddit', 'bilibili', 'baidu', 'bing', 'weixin', 'sogou', 'eastmoney', '36kr', 'github-trending', 'v2ex', 'wallstreetcn'];
+const searchSources = ['google-news-rss', 'duckduckgo-search', 'brave-search', 'hackernews', 'reddit', 'bilibili', 'baidu', 'bing', 'weixin', 'sogou', 'eastmoney', '36kr', 'github-trending', 'v2ex', 'wallstreetcn', 'juejin', 'gitee', 'oschina', 'producthunt'];
 
 const searchSchema = z.object({
   query: z.string().min(1).max(200),
@@ -30,7 +30,7 @@ const taskSchema = z.object({
   sources: z.array(z.enum(validSources)).min(2),
 });
 
-export function createApp({ store, monitorService, sseHub, collectors, aiService }) {
+export function createApp({ store, monitorService, sseHub, collectors, aiService, queryExpansionService }) {
   const app = express();
 
   app.use(express.json());
@@ -143,8 +143,18 @@ export function createApp({ store, monitorService, sseHub, collectors, aiService
 
       // Fire-and-forget async search with SSE progress
       (async () => {
+        // Expand query for better search coverage
+        let expandedQuery = payload.query;
+        let expandedVariants = [];
+        if (queryExpansionService) {
+          expandedVariants = await queryExpansionService.expand(payload.query);
+          expandedQuery = queryExpansionService.buildSearchQuery(expandedVariants);
+        }
+
         const pseudoTask = {
           query: payload.query,
+          expandedQuery,
+          expandedVariants,
           type: 'search',
           description: '',
           sources: payload.sources || searchSources,

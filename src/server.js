@@ -6,6 +6,7 @@ import { AiService } from './services/aiService.js';
 import { MonitorService } from './services/monitorService.js';
 import { NotificationService } from './services/notificationService.js';
 import { Scheduler } from './services/scheduler.js';
+import { QueryExpansionService } from './services/queryExpansionService.js';
 import { createSourceCollectors } from './services/sourceCollectors.js';
 import { SseHub } from './services/sseHub.js';
 import { PrismaStore } from './store/prismaStore.js';
@@ -16,6 +17,7 @@ await store.init();
 
 const sseHub = new SseHub();
 const aiService = new AiService(config);
+const queryExpansionService = new QueryExpansionService({ config });
 const collectors = createSourceCollectors({ config });
 const notificationService = new NotificationService({ config, sseHub });
 const monitorService = new MonitorService({
@@ -24,9 +26,10 @@ const monitorService = new MonitorService({
   collectors,
   aiService,
   notificationService,
+  queryExpansionService,
 });
 const scheduler = new Scheduler({ config, store, monitorService });
-const app = createApp({ store, monitorService, sseHub, collectors, aiService });
+const app = createApp({ store, monitorService, sseHub, collectors, aiService, queryExpansionService });
 const server = createServer(app);
 
 server.listen(config.port, () => {

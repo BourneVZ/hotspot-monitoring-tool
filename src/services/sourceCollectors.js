@@ -1089,83 +1089,315 @@ async function collectWallstreetcn(query, config, fetchImpl) {
   );
 }
 
+// --- 掘金 (Juejin) ---
+async function collectJuejin(query, config, fetchImpl) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), config.requestTimeoutMs);
+  const response = await fetchImpl(
+    'https://api.juejin.cn/search_api/v1/search',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': config.userAgent,
+      },
+      body: JSON.stringify({
+        search_type: 2, // articles
+        keyword: query,
+        limit: config.maxCandidatesPerSource,
+        sort_type: 0, // relevance
+      }),
+      signal: controller.signal,
+    },
+  );
+  clearTimeout(timeout);
+
+  if (!response.ok) {
+    throw new Error(`Juejin search API failed with ${response.status}`);
+  }
+
+  const payload = await response.json();
+  if (payload.err_no !== 0) {
+    throw new Error(`Juejin API error: ${payload.err_msg || payload.err_no}`);
+  }
+
+  const items = payload.data || [];
+
+  return items.slice(0, config.maxCandidatesPerSource).map((item) => {
+    const info = item.result_model || {};
+    return normalizeCandidate({
+      source: 'juejin',
+      title: (info.article_info?.title || info.title || '').replace(/<[^>]+>/g, ''),
+      summary: (info.article_info?.brief_content || info.content || '').slice(0, 500),
+      url: info.article_info?.article_id
+        ? `https://juejin.cn/post/${info.article_info.article_id}`
+        : '',
+      author: info.author_user_info?.user_name || '',
+      publishedAt: info.article_info?.ctime
+        ? new Date(Number(info.article_info.ctime) * 1000).toISOString()
+        : new Date().toISOString(),
+      contentSnippet: (info.article_info?.brief_content || '').slice(0, 500),
+      likeCount: info.article_info?.digg_count || 0,
+      viewCount: info.article_info?.view_count || 0,
+      commentCount: info.article_info?.comment_count || 0,
+    });
+  });
+}
+
+// --- Gitee ---
+async function collectGitee(query, config, fetchImpl) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), config.requestTimeoutMs);
+  const response = await fetchImpl(
+    `https://gitee.com/api/v5/search/repositories?q=${encodeURIComponent(query)}&page=1&per_page=${config.maxCandidatesPerSource}&order=desc&sort=updated`,
+    {
+      headers: {
+        'User-Agent': config.userAgent,
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    },
+  );
+  clearTimeout(timeout);
+
+  if (!response.ok) {
+    throw new Error(`Gitee API failed with ${response.status}`);
+  }
+
+  const repos = await response.json();
+
+  return (repos || []).slice(0, config.maxCandidatesPerSource).map((repo) =>
+    normalizeCandidate({
+      source: 'gitee',
+      title: repo.full_name || repo.name || '',
+      summary: `${repo.description || ''}${repo.language ? ` [${repo.language}]` : ''} ★ ${repo.stargazers_count || 0}`,
+      url: repo.html_url || '',
+      author: repo.owner?.login || '',
+      publishedAt: repo.updated_at || repo.pushed_at || new Date().toISOString(),
+      contentSnippet: (repo.description || '').slice(0, 500),
+    }),
+  );
+}
+
+// --- 开源中国 (OSChina) ---
+async function collectOschina(query, config, fetchImpl) {
+  // OSChina provides a search page and RSS. We scrape the search results page.
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), config.requestTimeoutMs);
+  const html = await fetchText(
+    `https://www.oschina.net/search?scope=all&q=${encodeURIComponent(query)}`,
+    {
+      headers: {
+        'User-Agent': config.userAgent,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+      signal: controller.signal,
+    },
+    fetchImpl,
+  );
+  clearTimeout(timeout);
+
+  const $ = cheerio.load(html);
+  const results = [];
+
+  // Search result items
+  $('.search-list .item, .search-list .search-item, .items .item').each((_, element) => {
+    const node = $(element);
+    const titleEl = node.find('h3 a, .header a, a.title').first();
+    const title = titleEl.text().trim();
+    const href = titleEl.attr('href') || '';
+    const desc = node.find('.description, .content, .body, p').first().text().trim();
+    const time = node.find('time, .time, .date, .timeago').first().text().trim() || '';
+
+    if (title && href) {
+      results.push(
+        normalizeCandidate({
+          source: 'oschina',
+          title: title.replace(/<[^>]+>/g, ''),
+          summary: desc.slice(0, 500),
+          url: href.startsWith('http') ? href : `https://www.oschina.net${href}`,
+          author: '',
+          publishedAt: time || new Date().toISOString(),
+          contentSnippet: desc.slice(0, 500),
+        }),
+      );
+    }
+  });
+
+  return results.slice(0, config.maxCandidatesPerSource);
+}
+
+// --- Product Hunt ---
+async function collectProductHunt(query, config, fetchImpl) {
+  // Scrape Product Hunt search results page (no API key required)
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), config.requestTimeoutMs);
+  const html = await fetchText(
+    `https://www.producthunt.com/search?q=${encodeURIComponent(query)}`,
+    {
+      headers: {
+        'User-Agent': config.userAgent,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+      signal: controller.signal,
+    },
+    fetchImpl,
+  );
+  clearTimeout(timeout);
+
+  const $ = cheerio.load(html);
+  const results = [];
+
+  // Try to extract product cards from the search results page
+  $('[data-test="post-item"], .styles_item__lrWJ3, a[href^="/posts/"]').each(
+    (_, element) => {
+      const node = $(element);
+      const linkEl = node.is('a') ? node : node.find('a').first();
+      const href = linkEl.attr('href') || '';
+      const title = node.find('h3, [data-test="post-name"]').first().text().trim() ||
+        linkEl.text().trim().split('\n')[0]?.trim() || '';
+      const desc = node.find('p, [data-test="tagline"]').first().text().trim();
+
+      if (title && href) {
+        results.push(
+          normalizeCandidate({
+            source: 'producthunt',
+            title,
+            summary: desc.slice(0, 500),
+            url: href.startsWith('http') ? href : `https://www.producthunt.com${href}`,
+            author: '',
+            contentSnippet: desc.slice(0, 500),
+          }),
+        );
+      }
+    },
+  );
+
+  // If HTML parsing found nothing, try extracting from embedded JSON data
+  if (results.length === 0) {
+    $('script[type="application/json"], script#__NEXT_DATA__').each((_, el) => {
+      try {
+        const json = JSON.parse($(el).html() || '{}');
+        const posts = json?.props?.pageProps?.posts || json?.props?.pageProps?.results || [];
+        for (const post of posts) {
+          if (post.name && post.slug) {
+            results.push(
+              normalizeCandidate({
+                source: 'producthunt',
+                title: post.name,
+                summary: (post.tagline || '').slice(0, 500),
+                url: `https://www.producthunt.com/posts/${post.slug}`,
+                author: post.makers?.[0]?.name || '',
+                contentSnippet: (post.tagline || '').slice(0, 500),
+              }),
+            );
+          }
+        }
+      } catch {
+        // skip unparseable scripts
+      }
+    });
+  }
+
+  return results.slice(0, config.maxCandidatesPerSource);
+}
+
 export function createSourceCollectors({ config, fetchImpl = fetch }) {
   return {
     async collect(task) {
+      // Use AI-expanded query when available, otherwise fall back to original
+      const searchQuery = task.expandedQuery || task.query;
+
       const enabledSources = task.sources?.length
         ? task.sources
-        : ['official-ai-news', 'google-news-rss', 'duckduckgo-search', 'twitterapi.io', 'hackernews', 'reddit', 'brave-search', 'bilibili', 'baidu', 'bing', 'weixin', 'sogou', 'eastmoney', '36kr', 'github-trending', 'v2ex', 'wallstreetcn'];
+        : ['official-ai-news', 'google-news-rss', 'duckduckgo-search', 'twitterapi.io', 'hackernews', 'reddit', 'brave-search', 'bilibili', 'baidu', 'bing', 'weixin', 'sogou', 'eastmoney', '36kr', 'github-trending', 'v2ex', 'wallstreetcn', 'juejin', 'gitee', 'oschina', 'producthunt'];
       const tasks = [];
 
       if (enabledSources.includes('official-ai-news')) {
-        tasks.push(collectOfficialAiNews(task.query, config, fetchImpl));
+        tasks.push(collectOfficialAiNews(searchQuery, config, fetchImpl));
       }
 
       if (enabledSources.includes('google-news-rss')) {
-        tasks.push(collectGoogleNews(task.query, config, fetchImpl));
+        tasks.push(collectGoogleNews(searchQuery, config, fetchImpl));
       }
 
       if (enabledSources.includes('duckduckgo-search')) {
-        tasks.push(collectDuckDuckGo(task.query, config, fetchImpl));
+        tasks.push(collectDuckDuckGo(searchQuery, config, fetchImpl));
       }
 
       if (enabledSources.includes('twitterapi.io')) {
-        tasks.push(collectTwitter(task.query, config, fetchImpl));
+        tasks.push(collectTwitter(searchQuery, config, fetchImpl));
       }
 
       if (enabledSources.includes('brave-search')) {
-        tasks.push(collectBraveSearch(task.query, config, fetchImpl));
+        tasks.push(collectBraveSearch(searchQuery, config, fetchImpl));
       }
 
       if (enabledSources.includes('hackernews')) {
-        tasks.push(collectHackerNews(task.query, config, fetchImpl));
+        tasks.push(collectHackerNews(searchQuery, config, fetchImpl));
       }
 
       if (enabledSources.includes('reddit')) {
-        tasks.push(collectReddit(task.query, config, fetchImpl));
+        tasks.push(collectReddit(searchQuery, config, fetchImpl));
       }
 
       if (enabledSources.includes('bilibili')) {
-        tasks.push(collectBilibili(task.query, config, fetchImpl));
+        tasks.push(collectBilibili(searchQuery, config, fetchImpl));
       }
 
       if (enabledSources.includes('baidu')) {
-        tasks.push(collectBaidu(task.query, config, fetchImpl));
+        tasks.push(collectBaidu(searchQuery, config, fetchImpl));
       }
 
       if (enabledSources.includes('bing')) {
-        tasks.push(collectBing(task.query, config, fetchImpl));
+        tasks.push(collectBing(searchQuery, config, fetchImpl));
       }
 
       if (enabledSources.includes('weixin')) {
-        tasks.push(collectSogouWeixin(task.query, config, fetchImpl));
+        tasks.push(collectSogouWeixin(searchQuery, config, fetchImpl));
       }
 
       if (enabledSources.includes('sogou')) {
-        tasks.push(collectSogou(task.query, config, fetchImpl));
+        tasks.push(collectSogou(searchQuery, config, fetchImpl));
       }
 
       if (enabledSources.includes('eastmoney')) {
-        tasks.push(collectEastmoney(task.query, config, fetchImpl));
+        tasks.push(collectEastmoney(searchQuery, config, fetchImpl));
       }
 
       if (enabledSources.includes('36kr')) {
-        tasks.push(collect36kr(task.query, config, fetchImpl));
+        tasks.push(collect36kr(searchQuery, config, fetchImpl));
       }
 
       if (enabledSources.includes('github-trending')) {
-        tasks.push(collectGithubTrending(task.query, config, fetchImpl));
+        tasks.push(collectGithubTrending(searchQuery, config, fetchImpl));
       }
 
       if (enabledSources.includes('v2ex')) {
-        tasks.push(collectV2ex(task.query, config, fetchImpl));
+        tasks.push(collectV2ex(searchQuery, config, fetchImpl));
       }
 
       if (enabledSources.includes('wallstreetcn')) {
-        tasks.push(collectWallstreetcn(task.query, config, fetchImpl));
+        tasks.push(collectWallstreetcn(searchQuery, config, fetchImpl));
       }
 
-      log.info(`Collecting from ${tasks.length} sources for query "${task.query}"`);
+      if (enabledSources.includes('juejin')) {
+        tasks.push(collectJuejin(searchQuery, config, fetchImpl));
+      }
+
+      if (enabledSources.includes('gitee')) {
+        tasks.push(collectGitee(searchQuery, config, fetchImpl));
+      }
+
+      if (enabledSources.includes('oschina')) {
+        tasks.push(collectOschina(searchQuery, config, fetchImpl));
+      }
+
+      if (enabledSources.includes('producthunt')) {
+        tasks.push(collectProductHunt(searchQuery, config, fetchImpl));
+      }
+
+      log.info(`Collecting from ${tasks.length} sources for query "${searchQuery}"${task.expandedQuery ? ' (expanded)' : ''}`);
       const results = await Promise.allSettled(tasks);
       const succeeded = results.filter((r) => r.status === 'fulfilled');
       const failed = results.filter((r) => r.status === 'rejected');

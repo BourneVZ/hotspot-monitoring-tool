@@ -51,12 +51,13 @@ function isWithinFreshnessWindow(candidate, freshnessDays) {
 }
 
 export class MonitorService {
-  constructor({ config, store, collectors, aiService, notificationService }) {
+  constructor({ config, store, collectors, aiService, notificationService, queryExpansionService }) {
     this.config = config;
     this.store = store;
     this.collectors = collectors;
     this.aiService = aiService;
     this.notificationService = notificationService;
+    this.queryExpansionService = queryExpansionService;
   }
 
   async runTask(taskId, options = {}) {
@@ -74,6 +75,14 @@ export class MonitorService {
     let notifications = [];
 
     try {
+      // Query expansion: enrich the task with expanded variants
+      if (this.queryExpansionService) {
+        const variants = await this.queryExpansionService.expand(task.query);
+        task.expandedVariants = variants;
+        task.expandedQuery = this.queryExpansionService.buildSearchQuery(variants);
+        log.info(`Query expanded: "${task.query}" → ${variants.length} variants`);
+      }
+
       const collectStart = Date.now();
       const rawCandidates = await this.collectors.collect(task);
       log.info(`Sources collected ${rawCandidates.length} raw candidates in ${Date.now() - collectStart}ms`);
