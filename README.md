@@ -69,7 +69,8 @@ HotPulse 是一个面向 AI 编程创作者、金融内容博主与趋势研究�
 
 ### 可选
 
-- `TWITTERAPI_IO_API_KEY`：twitterapi.io 的访问密钥（启用 X/Twitter 源）
+- `HOTPULSE_BLIPBIRD_KEY`：可选。设置后重启服务，已启用 X/Twitter 的任务会用 Blipbird 搜索。每次按关键词生成 2 到 3 个变体，各查一页，按返回结果收费，空页也有最低费用。
+- `TWITTERAPI_IO_API_KEY`：仅供原路径使用，TwitterAPI.io 已停服。清空新变量后重启即可恢复原选择。两个变量都留空则跳过 X 搜索。任务中保存的 `twitterapi.io` 标识无需改动。
 - `BRAVE_API_KEY`：Brave Search 的访问密钥（启用 Brave 源）
 - `PORT`：服务端口，默认 `3000`
 - `UNIAPI_BASE_URL`：默认 `https://api.uniapi.io/v1`

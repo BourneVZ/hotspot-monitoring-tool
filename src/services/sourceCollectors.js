@@ -410,25 +410,30 @@ function findTweetArray(payload) {
 }
 
 async function collectTwitter(query, config, fetchImpl) {
-  if (!config.twitterApiKey) {
+  const key = config.blipbirdKey || config.twitterApiKey;
+  if (!key) {
     return [];
   }
 
+  const origin = config.blipbirdKey ? 'https://api.blipbird.com' : 'https://api.twitterapi.io';
   const queryVariants = buildTwitterQueries(query);
   const settled = await Promise.allSettled(
     queryVariants.map(async (variant) => {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), config.requestTimeoutMs);
-      const response = await fetchImpl(
-        `https://api.twitterapi.io/twitter/tweet/advanced_search?query=${encodeURIComponent(variant)}&queryType=Latest`,
-        {
-          headers: {
-            'X-API-Key': config.twitterApiKey,
+      let response;
+      try {
+        response = await fetchImpl(
+          `${origin}/twitter/tweet/advanced_search?query=${encodeURIComponent(variant)}&queryType=Latest`,
+          {
+            headers: { 'X-API-Key': key },
+            signal: controller.signal,
+            redirect: 'error',
           },
-          signal: controller.signal,
-        },
-      );
-      clearTimeout(timeout);
+        );
+      } finally {
+        clearTimeout(timeout);
+      }
 
       if (!response.ok) {
         throw new Error(`Twitter API failed with ${response.status}`);

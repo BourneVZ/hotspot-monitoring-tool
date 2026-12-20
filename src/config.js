@@ -34,6 +34,7 @@ export function loadConfig() {
     uniApiBaseUrl: normalizeUniApiBaseUrl(process.env.UNIAPI_BASE_URL || 'https://api.uniapi.io'),
     uniApiModel: process.env.UNIAPI_MODEL || 'deepseek-v3.2',
     twitterApiKey: process.env.TWITTERAPI_IO_API_KEY || '',
+    blipbirdKey: process.env.HOTPULSE_BLIPBIRD_KEY?.trim() || '',
     braveApiKey: process.env.BRAVE_API_KEY || '',
     webhookTimeoutMs: Number(process.env.WEBHOOK_TIMEOUT_MS || 8000),
     requestTimeoutMs: Number(process.env.REQUEST_TIMEOUT_MS || 12000),
